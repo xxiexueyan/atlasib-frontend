@@ -3,7 +3,7 @@ import i18n from '../i18n.js'
 
 const viteEnv = import.meta.env ?? {}
 const defaultBaseURL = viteEnv.DEV
-  ? 'http://127.0.0.1:8000/api/v1'
+  ? '/api/v1'
   : 'https://atlasib.xxy-info.site/api/v1'
 
 const client = axios.create({
@@ -13,7 +13,11 @@ const client = axios.create({
 
 function isBackendApiRequest(config) {
   try {
-    const apiBase = new URL(client.defaults.baseURL)
+    const browserOrigin = globalThis.window?.location?.origin
+    const apiBase = new URL(
+      client.defaults.baseURL,
+      browserOrigin ?? 'http://localhost',
+    )
     const requestBase = config.baseURL || client.defaults.baseURL
     const target = resolveRequestUrl(config.url, requestBase)
     const basePath = apiBase.pathname.replace(/\/+$/, '')
@@ -38,7 +42,10 @@ function resolveRequestUrl(url, baseURL) {
   try {
     return new URL(url)
   } catch {
-    const apiBase = new URL(baseURL)
+    const apiBase = new URL(
+      baseURL,
+      globalThis.window?.location?.origin ?? 'http://localhost',
+    )
     if (url.startsWith('//')) return new URL(url, apiBase)
     const normalizedBaseURL = apiBase.href.endsWith('/')
       ? apiBase.href

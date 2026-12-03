@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
@@ -6,17 +6,28 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   GraduationCap,
   Lightbulb,
   LoaderCircle,
   Plus,
-  RefreshCw,
+  Search,
   Sparkles,
 } from 'lucide-react'
 import { submitDiagnosis } from '../api/diagnose.js'
 import { getPrograms } from '../api/dictionary.js'
+import { getAdmissionScore } from '../api/admissionScore.js'
+import {
+  getRecommendationTier,
+  getUniversityKey,
+  groupProgramsByUniversity,
+  recommendationTiers,
+} from '../api/diagnosisRecommendations.js'
 import { formatLocalAnnualTuition } from '../api/programCost.js'
+import AdmissionScore from '../components/common/AdmissionScore.jsx'
 import SoftEmailCaptureCard from '../components/common/SoftEmailCaptureCard.jsx'
+import QuickEntryTools from '../components/wizard/QuickEntryTools.jsx'
 import { usePlan } from '../context/PlanContext.jsx'
 
 const languageOptions = [
@@ -355,6 +366,11 @@ export default function WizardView() {
   const { t, i18n } = useTranslation()
   const copy = (text) => t(`wizard.copy.${text}`, { defaultValue: text })
   const [step, setStep] = useState(0)
+  const [showFullDiagnosis, setShowFullDiagnosis] = useState(false)
+  const [recommendationSearch, setRecommendationSearch] = useState('')
+  const [recommendationFilter, setRecommendationFilter] = useState('all')
+  const [showAllRecommendations, setShowAllRecommendations] = useState(false)
+  const [expandedUniversities, setExpandedUniversities] = useState({})
   const {
     wizardAnswers,
     setWizardAnswers,
@@ -374,6 +390,10 @@ export default function WizardView() {
     mutationFn: submitDiagnosis,
     onSuccess: async (result) => {
       clearSelectedPrograms()
+      setRecommendationSearch('')
+      setRecommendationFilter('all')
+      setShowAllRecommendations(false)
+      setExpandedUniversities({})
       setDiagnosisResult(result)
       setStep(questions.length)
       if (result.profile_id) await saveProfileId(result.profile_id)
@@ -396,6 +416,48 @@ export default function WizardView() {
   const result = diagnosisResult
   const programs = getRecommendedPrograms(result)
   const programIds = getProgramIds(programs)
+  const minScore =
+    result?.calculated_ib_min ??
+    result?.calculatedIbMin ??
+    result?.estimatedIBMin
+  const maxScore =
+    result?.calculated_ib_max ??
+    result?.calculatedIbMax ??
+    result?.estimatedIBMax
+  const filteredPrograms = useMemo(() => {
+    const query = recommendationSearch.trim().toLocaleLowerCase()
+    return programs.filter((program) => {
+      const tier = getRecommendationTier(program, minScore, maxScore)
+      const searchableText = [
+        getProgramName(program, t, i18n.language),
+        getUniversityName(program, i18n.language),
+        program.country_name,
+        program.countryName,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase()
+
+      return (
+        (recommendationFilter === 'all' || tier === recommendationFilter) &&
+        (!query || searchableText.includes(query))
+      )
+    })
+  }, [
+    i18n.language,
+    maxScore,
+    minScore,
+    programs,
+    recommendationFilter,
+    recommendationSearch,
+    t,
+  ])
+  const isRecommendationFiltered =
+    Boolean(recommendationSearch.trim()) || recommendationFilter !== 'all'
+  const visiblePrograms =
+    showAllRecommendations || isRecommendationFiltered
+      ? filteredPrograms
+      : filteredPrograms.slice(0, 5)
   const recommendedCostQuery = useQuery({
     queryKey: ['diagnosis-program-costs', programIds],
     enabled: programIds.length > 0 && Boolean(result),
@@ -470,13 +532,27 @@ export default function WizardView() {
     }
   }
 
+  if (!showFullDiagnosis && step === 0) {
+    return (
+      <div className="pb-24">
+        <QuickEntryTools
+          profileId={currentProfileId}
+          answers={wizardAnswers}
+          onStartDiagnosis={() => setShowFullDiagnosis(true)}
+        />
+      </div>
+    )
+  }
+
   if (result && (step >= questions.length || currentProfileId)) {
-    const minScore =
-      result.calculated_ib_min ?? result.calculatedIbMin ?? result.estimatedIBMin
-    const maxScore =
-      result.calculated_ib_max ?? result.calculatedIbMax ?? result.estimatedIBMax
     const reasoning =
       result.reasoning_points ?? result.reasoningPoints ?? result.reasoning ?? []
+    const recommendationGroups = recommendationTiers.map((tier) => ({
+      tier,
+      programs: visiblePrograms.filter(
+        (program) => getRecommendationTier(program, minScore, maxScore) === tier,
+      ),
+    }))
 
     return (
       <section className="space-y-4 pb-24" aria-labelledby="diagnosis-heading">
@@ -492,14 +568,13 @@ export default function WizardView() {
             <button
               type="button"
               onClick={() => {
-                setDiagnosisResult(null)
                 setStep(0)
-                mutation.reset()
+                setShowFullDiagnosis(false)
               }}
               className="flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-white"
             >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" />
-              {t('wizard.restart')}
+              <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+              {t('wizard.back_to_start')}
             </button>
           </div>
 
@@ -535,105 +610,249 @@ export default function WizardView() {
           <div className="flex items-center gap-2">
             <GraduationCap className="h-4 w-4 text-indigo-400" aria-hidden="true" />
             <h3 className="text-xs font-bold text-white">{t('wizard.recommendations')}</h3>
+            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400">
+              {t('wizard.recommendation_count', {
+                universities: new Set(
+                  programs.map((program, index) =>
+                    String(getUniversityKey(program, index)),
+                  ),
+                ).size,
+                programs: programs.length,
+              })}
+            </span>
           </div>
           {programs.length > 0 ? (
             <>
-              <div className="space-y-2">
-                {programs.map((program, index) => {
-                  const programId =
-                    program.program_id ?? program.id ?? program.programId
-                  const isSelected = selectedProgramIds.includes(programId)
-
-                  return (
-                    <article
-                      key={
-                        programId ??
-                        `${getProgramName(program, t, i18n.language)}-${index}`
-                      }
-                      className={`rounded-2xl border p-3 ${
-                        isSelected
-                          ? 'border-indigo-500/80 bg-slate-900 shadow-md shadow-indigo-500/10'
-                          : 'border-slate-800 bg-slate-950/70'
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/70 p-2">
+                <label className="relative block">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+                  <span className="sr-only">{t('wizard.search_recommendations')}</span>
+                  <input
+                    type="search"
+                    value={recommendationSearch}
+                    onChange={(event) =>
+                      setRecommendationSearch(event.target.value)
+                    }
+                    placeholder={t('wizard.search_recommendations')}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  />
+                </label>
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {['all', ...recommendationTiers].map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      aria-pressed={recommendationFilter === tier}
+                      onClick={() => setRecommendationFilter(tier)}
+                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition ${
+                        recommendationFilter === tier
+                          ? 'border-indigo-500 bg-indigo-600 text-white'
+                          : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-white'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h4 className="text-xs font-bold text-white">
-                            {getUniversityName(program, i18n.language) || t('programs.university_missing')}
-                          </h4>
-                          <p className="mt-1 text-[11px] font-semibold text-indigo-300">
-                            {getProgramName(program, t, i18n.language)}
-                          </p>
-                          {(program.country_name ?? program.countryName) && (
-                            <span className="mt-2 inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                              {program.flag_emoji ?? program.flagEmoji ?? ''}{' '}
-                              {program.country_name ?? program.countryName}
-                            </span>
-                          )}
-                        </div>
-                        {programId && (
-                          <button
-                            type="button"
-                            disabled={
-                              isSyncingPrograms ||
-                              isLoadingSavedPrograms ||
-                              !currentProfileId
-                            }
-                            onClick={() => toggleProgram(programId)}
-                            aria-pressed={isSelected}
-                            className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
-                              isSelected
-                                ? 'bg-indigo-600 text-white'
-                                : 'border border-slate-700 bg-slate-800 text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            {isSelected ? (
-                              <>
-                                <Check className="h-3 w-3" aria-hidden="true" />
-                                {t('programs.selected_badge')}
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="h-3 w-3" aria-hidden="true" />
-                                {t('programs.add')}
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                      <div className="mt-2 space-y-1 rounded-xl bg-slate-950 p-2 text-[10px] text-slate-300">
-                        {program.min_predicted !== undefined && (
-                          <p>
-                            {t('wizard.admission_threshold')}
-                            <span className="font-bold text-emerald-400">
-                              {program.min_predicted}+
-                            </span>
-                          </p>
-                        )}
-                        <p>
-                          {t('common.tuition')}
-                          {recommendedCostQuery.isPending
-                            ? t('common.loading')
-                            : recommendedCostQuery.isError
-                              ? t('wizard.tuition_unavailable')
-                              : formatLocalAnnualTuition(
-                                  recommendedCostQuery.data?.get(programId) ??
-                                    program,
-                                  t,
-                                  i18n.language,
-                                )}
-                        </p>
-                        {Array.isArray(program.fit_reasons) &&
-                          program.fit_reasons.length > 0 && (
-                            <p className="pt-0.5 text-slate-400">
-                              {t('wizard.fit_reason')} {program.fit_reasons[0]}
-                            </p>
-                          )}
-                      </div>
-                    </article>
-                  )
-                })}
+                      {t(`wizard.recommendation_tier.${tier}`)}
+                    </button>
+                  ))}
+                </div>
               </div>
+              {visiblePrograms.length > 0 ? (
+                <div className="space-y-4">
+                  {recommendationGroups.map(({ tier, programs: tierPrograms }) => {
+                    if (tierPrograms.length === 0) return null
+
+                    return (
+                      <section key={tier} className="space-y-2" aria-label={t(`wizard.recommendation_tier.${tier}`)}>
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-[11px] font-bold text-slate-200">
+                            {t(`wizard.recommendation_tier.${tier}`)}
+                          </h4>
+                          <span className="text-[10px] text-slate-500">
+                            {t('wizard.tier_program_count', {
+                              count: filteredPrograms.filter(
+                                (program) =>
+                                  getRecommendationTier(
+                                    program,
+                                    minScore,
+                                    maxScore,
+                                  ) === tier,
+                              ).length,
+                            })}
+                          </span>
+                        </div>
+                        {groupProgramsByUniversity(tierPrograms).map((group) => {
+                          const leadProgram = group.programs[0]
+                          const hasMore = group.programs.length > 1
+                          const expanded = Boolean(expandedUniversities[group.key])
+                          const shownPrograms = expanded
+                            ? group.programs
+                            : group.programs.slice(0, 1)
+                          const universityName =
+                            getUniversityName(leadProgram, i18n.language) ||
+                            t('programs.university_missing')
+
+                          return (
+                            <article
+                              key={`${tier}-${group.key}`}
+                              className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/70"
+                            >
+                              <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/80 px-3 py-2">
+                                <div>
+                                  <h5 className="text-xs font-bold text-white">
+                                    {universityName}
+                                  </h5>
+                                  <p className="mt-0.5 text-[10px] text-slate-400">
+                                    {leadProgram.flag_emoji ??
+                                      leadProgram.flagEmoji ??
+                                      ''}{' '}
+                                    {leadProgram.country_name ??
+                                      leadProgram.countryName ??
+                                      ''}
+                                    {group.programs.length > 1 &&
+                                      ` · ${t('wizard.matched_programs', {
+                                        count: group.programs.length,
+                                      })}`}
+                                  </p>
+                                </div>
+                                {hasMore && (
+                                  <button
+                                    type="button"
+                                    aria-expanded={expanded}
+                                    onClick={() =>
+                                      setExpandedUniversities((current) => ({
+                                        ...current,
+                                        [group.key]: !expanded,
+                                      }))
+                                    }
+                                    className="flex shrink-0 items-center gap-1 text-[10px] font-semibold text-cyan-400"
+                                  >
+                                    {expanded
+                                      ? t('wizard.collapse_programs')
+                                      : t('wizard.expand_programs')}
+                                    {expanded ? (
+                                      <ChevronUp className="h-3 w-3" />
+                                    ) : (
+                                      <ChevronDown className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                              <div className="divide-y divide-slate-800">
+                                {shownPrograms.map((program, index) => {
+                                  const programId =
+                                    program.program_id ??
+                                    program.id ??
+                                    program.programId
+                                  const isSelected =
+                                    selectedProgramIds.includes(programId)
+
+                                  return (
+                                    <div
+                                      key={
+                                        programId ??
+                                        `${getProgramName(program, t, i18n.language)}-${index}`
+                                      }
+                                      className={`p-3 ${
+                                        isSelected ? 'bg-indigo-950/20' : ''
+                                      }`}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[11px] font-semibold text-indigo-300">
+                                          {getProgramName(
+                                            program,
+                                            t,
+                                            i18n.language,
+                                          )}
+                                        </p>
+                                        {programId && (
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              isSyncingPrograms ||
+                                              isLoadingSavedPrograms ||
+                                              !currentProfileId
+                                            }
+                                            onClick={() =>
+                                              toggleProgram(programId)
+                                            }
+                                            aria-pressed={isSelected}
+                                            className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
+                                              isSelected
+                                                ? 'bg-indigo-600 text-white'
+                                                : 'border border-slate-700 bg-slate-800 text-slate-300 hover:text-white'
+                                            }`}
+                                          >
+                                            {isSelected ? (
+                                              <>
+                                                <Check className="h-3 w-3" />
+                                                {t('programs.selected_badge')}
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Plus className="h-3 w-3" />
+                                                {t('programs.add')}
+                                              </>
+                                            )}
+                                          </button>
+                                        )}
+                                      </div>
+                                      <div className="mt-2 space-y-1 rounded-xl bg-slate-950 p-2 text-[10px] text-slate-300">
+                                        <AdmissionScore
+                                          {...getAdmissionScore(program)}
+                                        />
+                                        <p>
+                                          {t('common.tuition')}
+                                          {recommendedCostQuery.isPending
+                                            ? t('common.loading')
+                                            : recommendedCostQuery.isError
+                                              ? t('wizard.tuition_unavailable')
+                                              : formatLocalAnnualTuition(
+                                                  recommendedCostQuery.data?.get(
+                                                    programId,
+                                                  ) ?? program,
+                                                  t,
+                                                  i18n.language,
+                                                )}
+                                        </p>
+                                        {Array.isArray(program.fit_reasons) &&
+                                          program.fit_reasons.length > 0 && (
+                                            <p className="pt-0.5 text-slate-400">
+                                              {t('wizard.fit_reason')}{' '}
+                                              {program.fit_reasons[0]}
+                                            </p>
+                                          )}
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </article>
+                          )
+                        })}
+                      </section>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400">
+                  {t('wizard.no_filtered_recommendations')}
+                </div>
+              )}
+              {!isRecommendationFiltered &&
+                filteredPrograms.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowAllRecommendations((current) => !current)
+                    }
+                    className="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-semibold text-cyan-300 transition hover:bg-slate-800"
+                  >
+                    {showAllRecommendations
+                      ? t('wizard.show_priority_recommendations')
+                      : t('wizard.show_all_recommendations', {
+                          count: filteredPrograms.length,
+                        })}
+                  </button>
+                )}
               <button
                 type="button"
                 disabled={selectedProgramIds.length === 0 || isSyncingPrograms}
@@ -695,6 +914,17 @@ export default function WizardView() {
   return (
     <section className="space-y-4 pb-24" aria-labelledby="wizard-heading">
       <div className="space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            setStep(0)
+            setShowFullDiagnosis(false)
+          }}
+          className="mb-2 flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-white"
+        >
+          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+          {t('wizard.back_to_start')}
+        </button>
         <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
           {t('wizard.section')}
         </p>

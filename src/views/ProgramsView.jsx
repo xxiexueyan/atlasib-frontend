@@ -17,9 +17,11 @@ import {
   calculateMultiScenario,
 } from '../api/harmonizer.js'
 import { getPrograms, mergeProgramDetails } from '../api/dictionary.js'
+import { getAdmissionScore } from '../api/admissionScore.js'
 import { getMandatorySubjectsForProgram } from '../api/harmonizerData.js'
 import { formatLocalAnnualTuition } from '../api/programCost.js'
 import { userProgramApi } from '../api/userPrograms.js'
+import AdmissionScore from '../components/common/AdmissionScore.jsx'
 import { usePlan } from '../context/PlanContext.jsx'
 
 const allCountries = 'all'
@@ -148,31 +150,6 @@ function getMandatorySubjects(program, harmonizeData) {
     : getMandatorySubjectsForProgram(program, harmonizeData)
 }
 
-function getPredictedRequirement(program, t) {
-  const admissions = program.admission_requirements ?? program.admissionReqs
-  const text =
-    program.predicted_text ??
-    program.predictedText ??
-    admissions?.predicted_text ??
-    admissions?.predictedText
-  const recommended =
-    program.rec_predicted_min ?? admissions?.rec_predicted_min
-  const minimum =
-    program.min_predicted ??
-    program.min_predicted_total ??
-    admissions?.min_predicted ??
-    admissions?.minPredicted
-  const score = recommended ?? minimum
-
-  if (text) return text
-  if (score !== undefined && score !== null && score !== '') {
-    return t(recommended ? 'programs.recommended_score' : 'programs.minimum_score', {
-      score,
-    })
-  }
-  return t('programs.no_score')
-}
-
 function getWorkPermitOverview(program, t) {
   const overview =
     program.visa_work ??
@@ -219,6 +196,7 @@ function ProgramCard({
 }) {
   const { t, i18n } = useTranslation()
   const subjects = getMandatorySubjects(program, harmonizeData)
+  const admissionScore = getAdmissionScore(program)
   const programId = getProgramId(program)
 
   return (
@@ -269,10 +247,7 @@ function ProgramCard({
       </div>
 
       <div className="space-y-2 rounded-xl bg-slate-950/80 p-2.5 text-[11px] text-slate-300">
-        <p>
-          <strong className="text-slate-200">{t('common.min_predicted')}</strong>
-          <span className="text-emerald-300">{getPredictedRequirement(program, t)}</span>
-        </p>
+        <AdmissionScore {...admissionScore} />
         <div>
           <strong className="text-slate-200">{t('programs.subjects')}</strong>
           {subjects.length > 0 ? (
