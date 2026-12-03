@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   ChevronDown,
-  ChevronRight,
   Compass,
   Globe,
   HelpCircle,
@@ -19,7 +18,6 @@ const BTN =
 export default function Header({ onOpenGlossary }) {
   const {
     selectedProgramIds,
-    setActiveTab,
     currentUser,
     isSessionLoading,
     sessionRestoreError,
@@ -160,7 +158,7 @@ export default function Header({ onOpenGlossary }) {
         </p>
       )}
 
-      <div className="mx-auto mt-2.5 flex w-full max-w-4xl items-center justify-between border-t border-slate-800/60 pt-2">
+      <div className="mx-auto mt-2.5 flex w-full max-w-4xl items-center border-t border-slate-800/60 pt-2">
         <div className="flex items-center gap-1.5 text-xs text-slate-300">
           <ShoppingCart className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
           <span>{t('header.selected')}</span>
@@ -168,14 +166,6 @@ export default function Header({ onOpenGlossary }) {
             {t('header.program_count', { count: selectedProgramIds.length })}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setActiveTab('harmonizer')}
-          className="flex items-center gap-1 rounded-md border border-cyan-800/50 bg-cyan-950/40 px-2 py-0.5 text-[11px] font-semibold text-cyan-400 transition hover:text-cyan-300 active:scale-95"
-        >
-          <span>{t('header.view_plan')}</span>
-          <ChevronRight className="h-3 w-3" aria-hidden="true" />
-        </button>
       </div>
 
       <AuthModal
