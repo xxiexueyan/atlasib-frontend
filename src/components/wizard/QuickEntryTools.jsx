@@ -13,7 +13,9 @@ import {
 import { getPrograms } from '../../api/dictionary.js'
 import { getAdmissionScore } from '../../api/admissionScore.js'
 import { calculateHarmonizedPlan } from '../../api/harmonizer.js'
+import { isProfileNotFoundError } from '../../api/harmonizerData.js'
 import { getQuickProgramPlan } from '../../api/quickProgramPlan.js'
+import { usePlan } from '../../context/PlanContext.jsx'
 import {
   canUseScoreForTargetCalculation,
   cleanDisplayText,
@@ -343,6 +345,7 @@ function TargetProgramLookup({
   error,
   profileId,
   answers,
+  onProfileNotFound,
 }) {
   const { t, i18n } = useTranslation()
   const [search, setSearch] = useState('')
@@ -371,17 +374,26 @@ function TargetProgramLookup({
       .slice(0, 20)
   }, [catalog, search])
   const requirementMutation = useMutation({
-    mutationFn: (program) => {
-      const requestOptions = profileId
-        ? { profileId }
-        : {
-            answers: {
-              ...answers,
-              primaryLanguageConfirmed: true,
-              secondaryLanguageConfirmed: true,
-            },
-          }
-      return calculateHarmonizedPlan([getProgramId(program)], requestOptions)
+    mutationFn: async (program) => {
+      const explicitAnswers = {
+        ...answers,
+        primaryLanguageConfirmed: true,
+        secondaryLanguageConfirmed: true,
+      }
+      try {
+        return await calculateHarmonizedPlan(
+          [getProgramId(program)],
+          profileId ? { profileId } : { answers: explicitAnswers },
+        )
+      } catch (error) {
+        if (profileId && isProfileNotFoundError(error)) {
+          onProfileNotFound(profileId)
+          return calculateHarmonizedPlan([getProgramId(program)], {
+            answers: explicitAnswers,
+          })
+        }
+        throw error
+      }
     },
   })
 
@@ -627,6 +639,7 @@ export default function QuickEntryTools({
   onStartDiagnosis,
 }) {
   const { t } = useTranslation()
+  const { clearExpiredProfile, isLoadingSavedPrograms } = usePlan()
   const [mode, setMode] = useState(null)
   const catalogQuery = useQuery({
     queryKey: ['quick-entry-catalog'],
@@ -723,10 +736,11 @@ export default function QuickEntryTools({
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">
           <TargetProgramLookup
             catalog={catalog}
-            loading={catalogQuery.isPending}
+            loading={catalogQuery.isPending || isLoadingSavedPrograms}
             error={catalogQuery.isError}
             profileId={profileId}
             answers={answers}
+            onProfileNotFound={clearExpiredProfile}
           />
         </div>
       )}

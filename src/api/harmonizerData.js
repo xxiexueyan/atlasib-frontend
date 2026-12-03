@@ -102,6 +102,20 @@ export function getLanguageDowngradeWarnings(warnings) {
   )
 }
 
+export function isProfileNotFoundError(error) {
+  if (error?.response?.status !== 404) return false
+
+  const apiError = error?.response?.data?.error
+  if (apiError?.code === 'profile_not_found') return true
+  if (apiError?.code) return false
+
+  const detail = error?.response?.data?.detail
+  return (
+    typeof detail === 'string' &&
+    /user\s*profile(?:\s+\w+)*\s+not\s+found/i.test(detail)
+  )
+}
+
 export function getHarmonizerErrorMessage(error, t) {
   const translate = (key, fallback, options) =>
     t ? t(key, options) : fallback

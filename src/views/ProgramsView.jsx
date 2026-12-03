@@ -18,7 +18,10 @@ import {
 } from '../api/harmonizer.js'
 import { getPrograms, mergeProgramDetails } from '../api/dictionary.js'
 import { getAdmissionScore } from '../api/admissionScore.js'
-import { getMandatorySubjectsForProgram } from '../api/harmonizerData.js'
+import {
+  getMandatorySubjectsForProgram,
+  isProfileNotFoundError,
+} from '../api/harmonizerData.js'
 import { formatLocalAnnualTuition } from '../api/programCost.js'
 import { userProgramApi } from '../api/userPrograms.js'
 import AdmissionScore from '../components/common/AdmissionScore.jsx'
@@ -314,6 +317,7 @@ export default function ProgramsView() {
     currentProfileId,
     diagnosisResult,
     wizardAnswers,
+    clearExpiredProfile,
   } = usePlan()
   const queryClient = useQueryClient()
 
@@ -352,18 +356,28 @@ export default function ProgramsView() {
   const canCheckMandatorySubjects =
     selectedProgramIds.length > 0 &&
     selectedProgramIds.length <= 50 &&
+    !isLoadingSavedPrograms &&
     (Boolean(currentProfileId) ||
       (Boolean(wizardAnswers.primaryLanguageConfirmed) &&
         Boolean(wizardAnswers.secondaryLanguageConfirmed)))
   const harmonizeQuery = useQuery({
     queryKey: ['harmonize_multi', selectedProgramIds, currentProfileId],
-    queryFn: () =>
-      calculateMultiScenario(
-        buildHarmonizerPayload(selectedProgramIds, {
-          profileId: currentProfileId,
-          answers: wizardAnswers,
-        }),
-      ),
+    queryFn: async () => {
+      try {
+        return await calculateMultiScenario(
+          buildHarmonizerPayload(selectedProgramIds, {
+            profileId: currentProfileId,
+            answers: wizardAnswers,
+          }),
+        )
+      } catch (error) {
+        if (currentProfileId && isProfileNotFoundError(error)) {
+          clearExpiredProfile(currentProfileId)
+          return calculateMultiScenario({ program_ids: selectedProgramIds })
+        }
+        throw error
+      }
+    },
     enabled: canCheckMandatorySubjects,
     retry: false,
   })
@@ -371,7 +385,7 @@ export default function ProgramsView() {
   const selectedQuery = useQuery({
     queryKey: ['profile-programs', currentProfileId],
     queryFn: () => userProgramApi.getSelectedPrograms(currentProfileId),
-    enabled: Boolean(currentProfileId),
+    enabled: Boolean(currentProfileId) && !isLoadingSavedPrograms,
   })
 
   const countries = useMemo(() => {

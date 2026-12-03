@@ -198,7 +198,9 @@ export function PlanProvider({ children }) {
   const [activeScenarioState, setActiveScenario] = useState(() =>
     readStoredActiveScenario(readStoredValue(PROFILE_STORAGE_KEY)),
   )
-  const [isLoadingSavedPrograms, setIsLoadingSavedPrograms] = useState(false)
+  const [isLoadingSavedPrograms, setIsLoadingSavedPrograms] = useState(() =>
+    Boolean(readStoredValue(PROFILE_STORAGE_KEY)),
+  )
   const [isSyncingPrograms, setIsSyncingPrograms] = useState(false)
   const [persistenceError, setPersistenceError] = useState('')
   const [clientDeviceId] = useState(createDeviceId)
@@ -1065,6 +1067,7 @@ export function PlanProvider({ children }) {
         activeScenarioIsStale,
         applyScenarioAsActive,
         removeProgramsFromSelection,
+        clearExpiredProfile,
         loadDiagnosisPrograms,
         isLoadingSavedPrograms,
         isSyncingPrograms,

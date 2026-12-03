@@ -22,6 +22,7 @@ import {
   getProgramLanguageTip,
   getRecommendedSubjectMatrix,
   getSelectedScenarioId,
+  isProfileNotFoundError,
 } from './harmonizerData.js'
 import { userProgramApi } from './userPrograms.js'
 
@@ -463,6 +464,36 @@ test('multi-scenario calculation sends profile and selected programs to the new 
     program_ids: ['greek-cs', 'english-engineering'],
     profile_id: 'profile-123',
   })
+})
+
+test('profile-not-found harmonizer responses are recognized from legacy payloads', () => {
+  assert.equal(
+    isProfileNotFoundError({
+      response: {
+        status: 404,
+        data: { error: { code: 'profile_not_found' } },
+      },
+    }),
+    true,
+  )
+  assert.equal(
+    isProfileNotFoundError({
+      response: {
+        status: 404,
+        data: { detail: 'UserProfile not found.' },
+      },
+    }),
+    true,
+  )
+  assert.equal(
+    isProfileNotFoundError({
+      response: {
+        status: 404,
+        data: { error: { code: 'program_not_found' } },
+      },
+    }),
+    false,
+  )
 })
 
 test('multi-scenario calculation rejects an empty or oversized selection', () => {

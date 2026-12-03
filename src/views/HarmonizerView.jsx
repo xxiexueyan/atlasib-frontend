@@ -21,6 +21,7 @@ import {
   getProgramFitStatus,
   getProgramLanguageTip,
   getSelectedScenarioId,
+  isProfileNotFoundError,
   requiresExternalLanguageStudy,
 } from '../api/harmonizerData.js'
 import { userProgramApi } from '../api/userPrograms.js'
@@ -215,29 +216,44 @@ export default function HarmonizerView() {
     removeProgramsFromSelection,
     currentProfileId,
     diagnosisResult,
+    isLoadingSavedPrograms,
     isSyncingPrograms,
     activeScenario,
     activeScenarioIsStale,
     applyScenarioAsActive,
+    clearExpiredProfile,
   } = usePlan()
   const [scenarioSelection, setScenarioSelection] = useState(null)
   const [applyError, setApplyError] = useState('')
 
   const harmonizeQuery = useQuery({
     queryKey: ['harmonize_multi', selectedProgramIds, currentProfileId],
-    queryFn: () =>
-      calculateMultiScenario({
+    queryFn: async () => {
+      const payload = {
         program_ids: selectedProgramIds,
         ...(currentProfileId ? { profile_id: currentProfileId } : {}),
-      }),
-    enabled: selectedProgramIds.length > 0 && selectedProgramIds.length <= 50,
+      }
+      try {
+        return await calculateMultiScenario(payload)
+      } catch (error) {
+        if (currentProfileId && isProfileNotFoundError(error)) {
+          clearExpiredProfile(currentProfileId)
+          return calculateMultiScenario({ program_ids: selectedProgramIds })
+        }
+        throw error
+      }
+    },
+    enabled:
+      !isLoadingSavedPrograms &&
+      selectedProgramIds.length > 0 &&
+      selectedProgramIds.length <= 50,
     retry: false,
   })
 
   const selectedProgramsQuery = useQuery({
     queryKey: ['profile-programs', currentProfileId],
     queryFn: () => userProgramApi.getSelectedPrograms(currentProfileId),
-    enabled: Boolean(currentProfileId),
+    enabled: Boolean(currentProfileId) && !isLoadingSavedPrograms,
   })
 
   const catalogQuery = useQuery({
