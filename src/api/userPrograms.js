@@ -43,7 +43,14 @@ export const userProgramApi = {
     })
   },
 
-  claimProfileEmail(profileId, email, lang = 'en', scenarios = null, activeScenarioId = null) {
+  claimProfileEmail(
+    profileId,
+    email,
+    lang = 'en',
+    scenarios = null,
+    activeScenarioId = null,
+    planningSnapshot = null,
+  ) {
     const payload = {
       email: email.trim(),
       send_email_report: true,
@@ -52,6 +59,10 @@ export const userProgramApi = {
     if (Array.isArray(scenarios) && scenarios.length > 0) {
       payload.scenarios = scenarios
       payload.active_scenario_id = activeScenarioId
+    }
+    if (planningSnapshot) {
+      payload.planning_snapshot = planningSnapshot
+      payload.active_plan_id = activeScenarioId
     }
     return client.post(
       `/profiles/${encodePathSegment(profileId)}/claim-email`,

@@ -6,8 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronDown,
-  ChevronUp,
   GraduationCap,
   Lightbulb,
   LoaderCircle,
@@ -19,10 +17,9 @@ import { submitDiagnosis } from '../api/diagnose.js'
 import { getPrograms } from '../api/dictionary.js'
 import { getAdmissionScore } from '../api/admissionScore.js'
 import {
-  getRecommendationTier,
+  getRankedRecommendations,
   getUniversityKey,
-  groupProgramsByUniversity,
-  recommendationTiers,
+  recommendationViews,
 } from '../api/diagnosisRecommendations.js'
 import { formatLocalAnnualTuition } from '../api/programCost.js'
 import AdmissionScore from '../components/common/AdmissionScore.jsx'
@@ -336,6 +333,10 @@ function getProgramIds(programs) {
   ]
 }
 
+function getProgramId(program) {
+  return program?.id ?? program?.program_id ?? program?.programId
+}
+
 function getDiagnosisErrorMessage(error, t) {
   const detail = error?.response?.data?.detail
 
@@ -367,10 +368,13 @@ export default function WizardView() {
   const copy = (text) => t(`wizard.copy.${text}`, { defaultValue: text })
   const [step, setStep] = useState(0)
   const [showFullDiagnosis, setShowFullDiagnosis] = useState(false)
+  const [showExistingDiagnosisChoice, setShowExistingDiagnosisChoice] =
+    useState(false)
+  const [showRestoredDiagnosisNotice, setShowRestoredDiagnosisNotice] =
+    useState(false)
   const [recommendationSearch, setRecommendationSearch] = useState('')
-  const [recommendationFilter, setRecommendationFilter] = useState('all')
-  const [showAllRecommendations, setShowAllRecommendations] = useState(false)
-  const [expandedUniversities, setExpandedUniversities] = useState({})
+  const [recommendationView, setRecommendationView] = useState('balanced')
+  const [showReasoning, setShowReasoning] = useState(false)
   const {
     wizardAnswers,
     setWizardAnswers,
@@ -391,11 +395,12 @@ export default function WizardView() {
     onSuccess: async (result) => {
       clearSelectedPrograms()
       setRecommendationSearch('')
-      setRecommendationFilter('all')
-      setShowAllRecommendations(false)
-      setExpandedUniversities({})
+      setRecommendationView('balanced')
+      setShowReasoning(false)
       setDiagnosisResult(result)
       setStep(questions.length)
+      setShowExistingDiagnosisChoice(false)
+      setShowRestoredDiagnosisNotice(false)
       if (result.profile_id) await saveProfileId(result.profile_id)
     },
   })
@@ -424,10 +429,13 @@ export default function WizardView() {
     result?.calculated_ib_max ??
     result?.calculatedIbMax ??
     result?.estimatedIBMax
+  const rankedPrograms = useMemo(
+    () => getRankedRecommendations(programs, recommendationView, 10),
+    [programs, recommendationView],
+  )
   const filteredPrograms = useMemo(() => {
     const query = recommendationSearch.trim().toLocaleLowerCase()
-    return programs.filter((program) => {
-      const tier = getRecommendationTier(program, minScore, maxScore)
+    return rankedPrograms.filter((program) => {
       const searchableText = [
         getProgramName(program, t, i18n.language),
         getUniversityName(program, i18n.language),
@@ -439,25 +447,16 @@ export default function WizardView() {
         .toLocaleLowerCase()
 
       return (
-        (recommendationFilter === 'all' || tier === recommendationFilter) &&
         (!query || searchableText.includes(query))
       )
     })
   }, [
     i18n.language,
-    maxScore,
-    minScore,
-    programs,
-    recommendationFilter,
+    rankedPrograms,
     recommendationSearch,
     t,
   ])
-  const isRecommendationFiltered =
-    Boolean(recommendationSearch.trim()) || recommendationFilter !== 'all'
-  const visiblePrograms =
-    showAllRecommendations || isRecommendationFiltered
-      ? filteredPrograms
-      : filteredPrograms.slice(0, 5)
+  const visiblePrograms = filteredPrograms
   const recommendedCostQuery = useQuery({
     queryKey: ['diagnosis-program-costs', programIds],
     enabled: programIds.length > 0 && Boolean(result),
@@ -538,21 +537,60 @@ export default function WizardView() {
         <QuickEntryTools
           profileId={currentProfileId}
           answers={wizardAnswers}
-          onStartDiagnosis={() => setShowFullDiagnosis(true)}
+          onStartDiagnosis={() => {
+            setStep(0)
+            setShowFullDiagnosis(true)
+            setShowExistingDiagnosisChoice(Boolean(result))
+            setShowRestoredDiagnosisNotice(false)
+          }}
         />
       </div>
+    )
+  }
+
+  if (showExistingDiagnosisChoice && result) {
+    return (
+      <section className="space-y-4 pb-24">
+        <div className="rounded-2xl border border-cyan-500/40 bg-gradient-to-br from-indigo-950 via-slate-900 to-cyan-950/70 p-5">
+          <Sparkles className="h-5 w-5 text-cyan-300" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-bold text-white">
+            {t('wizard.existing_diagnosis_title')}
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-300">
+            {t('wizard.existing_diagnosis_desc')}
+          </p>
+          <div className="mt-4 grid gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowExistingDiagnosisChoice(false)
+                setShowRestoredDiagnosisNotice(true)
+              }}
+              className="rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 py-3 text-xs font-bold text-white transition hover:from-indigo-500 hover:to-cyan-500 active:scale-95"
+            >
+              {t('wizard.continue_existing_diagnosis')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDiagnosisResult(null)
+                setShowExistingDiagnosisChoice(false)
+                setShowRestoredDiagnosisNotice(false)
+                setStep(0)
+              }}
+              className="rounded-xl border border-slate-700 px-4 py-3 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 active:scale-95"
+            >
+              {t('wizard.edit_answers')}
+            </button>
+          </div>
+        </div>
+      </section>
     )
   }
 
   if (result && (step >= questions.length || currentProfileId)) {
     const reasoning =
       result.reasoning_points ?? result.reasoningPoints ?? result.reasoning ?? []
-    const recommendationGroups = recommendationTiers.map((tier) => ({
-      tier,
-      programs: visiblePrograms.filter(
-        (program) => getRecommendationTier(program, minScore, maxScore) === tier,
-      ),
-    }))
 
     return (
       <section className="space-y-4 pb-24" aria-labelledby="diagnosis-heading">
@@ -570,6 +608,7 @@ export default function WizardView() {
               onClick={() => {
                 setStep(0)
                 setShowFullDiagnosis(false)
+                setShowRestoredDiagnosisNotice(false)
               }}
               className="flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-white"
             >
@@ -577,6 +616,11 @@ export default function WizardView() {
               {t('wizard.back_to_start')}
             </button>
           </div>
+          {showRestoredDiagnosisNotice && (
+            <p className="rounded-lg border border-cyan-900/60 bg-cyan-950/30 px-3 py-2 text-[11px] text-cyan-100">
+              {t('wizard.restored_diagnosis_notice')}
+            </p>
+          )}
 
           <div>
             <p className="text-xs text-slate-300">{t('wizard.score_range')}</p>
@@ -586,22 +630,37 @@ export default function WizardView() {
                 {t('wizard.grade_unit')}
               </span>
             </p>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-              {t('wizard.score_note')}
-            </p>
           </div>
 
           {Array.isArray(reasoning) && reasoning.length > 0 && (
-            <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-3">
-              <h3 className="flex items-center gap-1 text-xs font-semibold text-indigo-300">
-                <Lightbulb className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                {t('wizard.reasoning')}
-              </h3>
-              {reasoning.map((point, index) => (
-                <p key={`${point}-${index}`} className="text-[11px] leading-relaxed text-slate-300">
-                  · {point}
-                </p>
-              ))}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+              <button
+                type="button"
+                aria-expanded={showReasoning}
+                onClick={() => setShowReasoning((current) => !current)}
+                className="flex w-full items-center justify-between text-left text-xs font-semibold text-indigo-300"
+              >
+                <span className="flex items-center gap-1">
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  {t('wizard.reasoning')}
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  {t(
+                    showReasoning
+                      ? 'wizard.reasoning_collapse'
+                      : 'wizard.reasoning_expand',
+                  )}
+                </span>
+              </button>
+              {showReasoning && (
+                <div className="mt-2 space-y-1.5 border-t border-slate-800 pt-2">
+                  {reasoning.map((point, index) => (
+                    <p key={`${point}-${index}`} className="text-[11px] leading-relaxed text-slate-300">
+                      · {point}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -613,11 +672,11 @@ export default function WizardView() {
             <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400">
               {t('wizard.recommendation_count', {
                 universities: new Set(
-                  programs.map((program, index) =>
+                  rankedPrograms.map((program, index) =>
                     String(getUniversityKey(program, index)),
                   ),
                 ).size,
-                programs: programs.length,
+                programs: rankedPrograms.length,
               })}
             </span>
           </div>
@@ -637,62 +696,50 @@ export default function WizardView() {
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
                   />
                 </label>
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                  {['all', ...recommendationTiers].map((tier) => (
+                <div
+                  className="grid grid-cols-3 gap-1.5"
+                  role="tablist"
+                  aria-label={t('wizard.recommendation_view_label')}
+                >
+                  {recommendationViews.map((view) => (
                     <button
-                      key={tier}
+                      key={view}
                       type="button"
-                      aria-pressed={recommendationFilter === tier}
-                      onClick={() => setRecommendationFilter(tier)}
-                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition ${
-                        recommendationFilter === tier
+                      role="tab"
+                      aria-selected={recommendationView === view}
+                      onClick={() => setRecommendationView(view)}
+                      className={`rounded-lg border px-2 py-1.5 text-[10px] font-semibold transition ${
+                        recommendationView === view
                           ? 'border-indigo-500 bg-indigo-600 text-white'
                           : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-white'
                       }`}
                     >
-                      {t(`wizard.recommendation_tier.${tier}`)}
+                      {t(`wizard.recommendation_view.${view}`)}
                     </button>
                   ))}
                 </div>
+                <p className="px-1 text-[10px] leading-relaxed text-slate-500">
+                  {t(`wizard.recommendation_view_desc.${recommendationView}`)}
+                </p>
               </div>
               {visiblePrograms.length > 0 ? (
                 <div className="space-y-4">
-                  {recommendationGroups.map(({ tier, programs: tierPrograms }) => {
-                    if (tierPrograms.length === 0) return null
-
-                    return (
-                      <section key={tier} className="space-y-2" aria-label={t(`wizard.recommendation_tier.${tier}`)}>
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-[11px] font-bold text-slate-200">
-                            {t(`wizard.recommendation_tier.${tier}`)}
-                          </h4>
-                          <span className="text-[10px] text-slate-500">
-                            {t('wizard.tier_program_count', {
-                              count: filteredPrograms.filter(
-                                (program) =>
-                                  getRecommendationTier(
-                                    program,
-                                    minScore,
-                                    maxScore,
-                                  ) === tier,
-                              ).length,
-                            })}
-                          </span>
-                        </div>
-                        {groupProgramsByUniversity(tierPrograms).map((group) => {
+                        {visiblePrograms
+                          .map((program, index) => ({
+                            key:
+                              getProgramId(program) ??
+                              `recommendation-${index}`,
+                            programs: [program],
+                          }))
+                          .map((group) => {
                           const leadProgram = group.programs[0]
-                          const hasMore = group.programs.length > 1
-                          const expanded = Boolean(expandedUniversities[group.key])
-                          const shownPrograms = expanded
-                            ? group.programs
-                            : group.programs.slice(0, 1)
                           const universityName =
                             getUniversityName(leadProgram, i18n.language) ||
                             t('programs.university_missing')
 
                           return (
                             <article
-                              key={`${tier}-${group.key}`}
+                              key={group.key}
                               className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/70"
                             >
                               <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/80 px-3 py-2">
@@ -713,31 +760,9 @@ export default function WizardView() {
                                       })}`}
                                   </p>
                                 </div>
-                                {hasMore && (
-                                  <button
-                                    type="button"
-                                    aria-expanded={expanded}
-                                    onClick={() =>
-                                      setExpandedUniversities((current) => ({
-                                        ...current,
-                                        [group.key]: !expanded,
-                                      }))
-                                    }
-                                    className="flex shrink-0 items-center gap-1 text-[10px] font-semibold text-cyan-400"
-                                  >
-                                    {expanded
-                                      ? t('wizard.collapse_programs')
-                                      : t('wizard.expand_programs')}
-                                    {expanded ? (
-                                      <ChevronUp className="h-3 w-3" />
-                                    ) : (
-                                      <ChevronDown className="h-3 w-3" />
-                                    )}
-                                  </button>
-                                )}
                               </div>
                               <div className="divide-y divide-slate-800">
-                                {shownPrograms.map((program, index) => {
+                                {group.programs.map((program, index) => {
                                   const programId =
                                     program.program_id ??
                                     program.id ??
@@ -828,31 +853,12 @@ export default function WizardView() {
                             </article>
                           )
                         })}
-                      </section>
-                    )
-                  })}
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400">
                   {t('wizard.no_filtered_recommendations')}
                 </div>
               )}
-              {!isRecommendationFiltered &&
-                filteredPrograms.length > 5 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShowAllRecommendations((current) => !current)
-                    }
-                    className="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-semibold text-cyan-300 transition hover:bg-slate-800"
-                  >
-                    {showAllRecommendations
-                      ? t('wizard.show_priority_recommendations')
-                      : t('wizard.show_all_recommendations', {
-                          count: filteredPrograms.length,
-                        })}
-                  </button>
-                )}
               <button
                 type="button"
                 disabled={selectedProgramIds.length === 0 || isSyncingPrograms}
@@ -883,6 +889,7 @@ export default function WizardView() {
             disabled={isSyncingPrograms}
             onClick={() => {
               setDiagnosisResult(null)
+              setShowRestoredDiagnosisNotice(false)
               setStep(0)
             }}
             className="w-full rounded-xl border border-slate-700 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"

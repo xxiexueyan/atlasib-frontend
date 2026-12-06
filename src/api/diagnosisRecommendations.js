@@ -1,6 +1,45 @@
 import { getAdmissionScore } from './admissionScore.js'
 
 export const recommendationTiers = ['reach', 'target', 'safe']
+export const recommendationViews = ['balanced', 'low_score', 'high_score']
+
+function getRecommendationScore(program) {
+  const candidates = [
+    program?.rec_predicted_min,
+    program?.admission_requirements?.rec_predicted_min,
+    program?.admissionReqs?.rec_predicted_min,
+  ]
+  const recommendedScore = candidates.find(
+    (value) => typeof value === 'number' && Number.isFinite(value),
+  )
+  return recommendedScore ?? getAdmissionScore(program).score
+}
+
+export function getRankedRecommendations(
+  programs,
+  view = 'balanced',
+  limit = 10,
+) {
+  const source = Array.isArray(programs) ? programs : []
+  const sameBatch = source.slice(0, limit).map((program, index) => ({
+    program,
+    index,
+  }))
+
+  if (view === 'balanced') return sameBatch.map(({ program }) => program)
+
+  const direction = view === 'high_score' ? -1 : 1
+  return sameBatch
+    .sort((left, right) => {
+      const leftScore = getRecommendationScore(left.program)
+      const rightScore = getRecommendationScore(right.program)
+      if (leftScore === null && rightScore === null) return left.index - right.index
+      if (leftScore === null) return 1
+      if (rightScore === null) return -1
+      return direction * (leftScore - rightScore) || left.index - right.index
+    })
+    .map(({ program }) => program)
+}
 
 function normalizeTier(value) {
   if (typeof value !== 'string') return null

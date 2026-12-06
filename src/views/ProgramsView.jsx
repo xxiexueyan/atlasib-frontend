@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
@@ -24,10 +24,13 @@ import {
 } from '../api/harmonizerData.js'
 import { formatLocalAnnualTuition } from '../api/programCost.js'
 import { userProgramApi } from '../api/userPrograms.js'
+import {
+  isPlanningResponseStale,
+  normalizePlanningResponse,
+} from '../api/planning.js'
 import AdmissionScore from '../components/common/AdmissionScore.jsx'
 import { usePlan } from '../context/PlanContext.jsx'
 
-const allCountries = 'all'
 const viewModes = [
   { id: 'selected', label: '已选志愿' },
   { id: 'recommended', label: '向导推荐' },
@@ -81,15 +84,6 @@ function getUniversityName(program, t, language) {
   )
 }
 
-function getCountryId(program) {
-  return (
-    program.country_id ??
-    program.countryId ??
-    program.country_code ??
-    program.country
-  )
-}
-
 function getCountryName(program, t) {
   return (
     program.country_name ??
@@ -108,21 +102,10 @@ function splitIntoChunks(items, chunkSize) {
 }
 
 function mergeHarmonizerScenarios(responses) {
-  const scenarios = new Map()
-  for (const response of responses) {
-    for (const scenario of response?.scenarios ?? []) {
-      const existing = scenarios.get(scenario.scenario_id)
-      if (existing) {
-        existing.subjects.push(...(scenario.subjects ?? []))
-      } else {
-        scenarios.set(scenario.scenario_id, {
-          ...scenario,
-          subjects: [...(scenario.subjects ?? [])],
-        })
-      }
-    }
-  }
-  return { scenarios: [...scenarios.values()] }
+  const scenarios = responses.flatMap(
+    (response) => response?.plans ?? response?.scenarios ?? [],
+  )
+  return normalizePlanningResponse({ scenarios })
 }
 
 function getMandatorySubjects(program, harmonizeData) {
@@ -153,6 +136,33 @@ function getMandatorySubjects(program, harmonizeData) {
     : getMandatorySubjectsForProgram(program, harmonizeData)
 }
 
+function getRequirementState(
+  program,
+  harmonizeData,
+  subjects,
+  { loading, error, needsDiagnosis },
+) {
+  if (loading) return 'loading'
+  if (error) return 'error'
+  if (needsDiagnosis) return 'needs_diagnosis'
+  if (subjects.length > 0) return 'verified_requirements'
+
+  const programId = getProgramId(program)
+  const evaluation = (harmonizeData?.plans ?? harmonizeData?.scenarios ?? [])
+    .flatMap((plan) => plan.evaluations ?? [])
+    .find((item) => item?.program_id === programId)
+  const status =
+    program.requirement_status ??
+    program.requirements_status ??
+    evaluation?.requirement_status
+
+  return status === 'verified_no_specific_requirements'
+    ? 'verified_no_specific_requirements'
+    : status === 'unverified'
+      ? 'unverified'
+      : 'unknown'
+}
+
 function getWorkPermitOverview(program, t) {
   const overview =
     program.visa_work ??
@@ -170,20 +180,14 @@ function getWorkPermitOverview(program, t) {
   return t('programs.no_visa_data')
 }
 
-function matchesFilters(program, search, countryId, t, language) {
+function matchesSearch(program, search, t, language) {
   const query = search.trim().toLocaleLowerCase()
-  const matchesSearch =
+  return (
     !query ||
     `${getProgramName(program, t, language)} ${getUniversityName(program, t, language)} ${getCountryName(program, t)}`
       .toLocaleLowerCase()
       .includes(query)
-  const itemCountry = getCountryId(program)
-  const matchesCountry =
-    countryId === allCountries ||
-    itemCountry === undefined ||
-    String(itemCountry) === countryId
-
-  return matchesSearch && matchesCountry
+  )
 }
 
 function ProgramCard({
@@ -201,6 +205,11 @@ function ProgramCard({
   const subjects = getMandatorySubjects(program, harmonizeData)
   const admissionScore = getAdmissionScore(program)
   const programId = getProgramId(program)
+  const requirementState = getRequirementState(program, harmonizeData, subjects, {
+    loading: mandatorySubjectsLoading,
+    error: mandatorySubjectsError,
+    needsDiagnosis: mandatorySubjectsNeedsDiagnosis,
+  })
 
   return (
     <article
@@ -266,13 +275,7 @@ function ProgramCard({
             </div>
           ) : (
             <span className="text-slate-500">
-              {mandatorySubjectsLoading
-                ? ` ${t('programs.checking')}`
-                : mandatorySubjectsError
-                  ? ` ${t('programs.subjects_unavailable')}`
-                  : mandatorySubjectsNeedsDiagnosis
-                    ? ` ${t('programs.finish_diagnosis')}`
-                  : ` ${t('programs.no_subjects')}`}
+              {` ${t(`programs.requirement_state.${requirementState}`)}`}
             </span>
           )}
         </div>
@@ -306,13 +309,12 @@ function ProgramCard({
 export default function ProgramsView() {
   const { t, i18n } = useTranslation()
   const [search, setSearch] = useState('')
-  const [countryId, setCountryId] = useState(allCountries)
   const [viewMode, setViewMode] = useState('selected')
   const {
     selectedProgramIds,
+    selectionRevision,
     toggleProgram,
     setActiveTab,
-    isSyncingPrograms,
     isLoadingSavedPrograms,
     currentProfileId,
     diagnosisResult,
@@ -323,7 +325,6 @@ export default function ProgramsView() {
 
   const params = {}
   if (search.trim()) params.search = search.trim()
-  if (countryId !== allCountries) params.country_id = countryId
 
   const catalogQuery = useQuery({
     queryKey: ['programs', params],
@@ -361,19 +362,42 @@ export default function ProgramsView() {
       (Boolean(wizardAnswers.primaryLanguageConfirmed) &&
         Boolean(wizardAnswers.secondaryLanguageConfirmed)))
   const harmonizeQuery = useQuery({
-    queryKey: ['harmonize_multi', selectedProgramIds, currentProfileId],
+    queryKey: [
+      'harmonize_multi',
+      selectedProgramIds,
+      currentProfileId,
+      selectionRevision,
+    ],
     queryFn: async () => {
       try {
-        return await calculateMultiScenario(
+        const response = await calculateMultiScenario(
           buildHarmonizerPayload(selectedProgramIds, {
             profileId: currentProfileId,
             answers: wizardAnswers,
+            selectionRevision,
           }),
         )
+        if (isPlanningResponseStale(response, selectionRevision)) {
+          throw new Error('Selection changed while generating the plan.')
+        }
+        return normalizePlanningResponse(response, {
+          selectedProgramIds,
+          selectionRevision,
+        })
       } catch (error) {
         if (currentProfileId && isProfileNotFoundError(error)) {
           clearExpiredProfile(currentProfileId)
-          return calculateMultiScenario({ program_ids: selectedProgramIds })
+          const response = await calculateMultiScenario({
+            program_ids: selectedProgramIds,
+            selection_revision: selectionRevision,
+          })
+          if (isPlanningResponseStale(response, selectionRevision)) {
+            throw new Error('Selection changed while generating the plan.')
+          }
+          return normalizePlanningResponse(response, {
+            selectedProgramIds,
+            selectionRevision,
+          })
         }
         throw error
       }
@@ -387,21 +411,6 @@ export default function ProgramsView() {
     queryFn: () => userProgramApi.getSelectedPrograms(currentProfileId),
     enabled: Boolean(currentProfileId) && !isLoadingSavedPrograms,
   })
-
-  const countries = useMemo(() => {
-    const programs = countriesQuery.data ?? catalogQuery.data ?? []
-    const uniqueCountries = new Map()
-
-    for (const program of programs) {
-      const id = getCountryId(program)
-      const name = getCountryName(program, t)
-      if (id !== undefined && id !== null && !uniqueCountries.has(String(id))) {
-        uniqueCountries.set(String(id), name)
-      }
-    }
-
-    return [...uniqueCountries].map(([id, name]) => ({ id, name }))
-  }, [countriesQuery.data, catalogQuery.data, t])
 
   const recommendationResult =
     diagnosisResult?.recommended_programs ??
@@ -465,6 +474,7 @@ export default function ProgramsView() {
       'harmonize_recommended_programs',
       recommendationProgramIds,
       currentProfileId,
+      selectionRevision,
     ],
     queryFn: async () => {
       const responses = await Promise.all(
@@ -473,6 +483,7 @@ export default function ProgramsView() {
             buildHarmonizerPayload(programIds, {
               profileId: currentProfileId,
               answers: wizardAnswers,
+              selectionRevision,
             }),
           ),
         ),
@@ -492,10 +503,10 @@ export default function ProgramsView() {
     recommendationHarmonizerQuery.data ?? {},
   ])
   const filteredCatalog = (catalogQuery.data ?? []).filter((program) =>
-    matchesFilters(program, search, countryId, t, i18n.language),
+    matchesSearch(program, search, t, i18n.language),
   )
   const filteredRecommendations = enrichedRecommendations.filter((program) =>
-    matchesFilters(program, search, countryId, t, i18n.language),
+    matchesSearch(program, search, t, i18n.language),
   )
   const visiblePrograms =
     viewMode === 'selected'
@@ -558,53 +569,17 @@ export default function ProgramsView() {
         </div>
 
         {viewMode !== 'selected' && (
-          <>
-            <label className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 focus-within:border-indigo-500">
-              <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-              <span className="sr-only">{t('common.search')}</span>
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t('common.search')}
-                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
-              />
-            </label>
-
-            <div
-              className="flex gap-2 overflow-x-auto pb-1"
-              role="group"
-              aria-label={t('programs.country_filter')}
-            >
-              <button
-                type="button"
-                onClick={() => setCountryId(allCountries)}
-                aria-pressed={countryId === allCountries}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs transition active:scale-95 ${
-                  countryId === allCountries
-                    ? 'border-cyan-500 bg-cyan-500/10 text-cyan-300'
-                    : 'border-slate-700 bg-slate-900 text-slate-400'
-                }`}
-              >
-                {t('common.all_countries')}
-              </button>
-              {countries.map((country) => (
-                <button
-                  key={country.id}
-                  type="button"
-                  onClick={() => setCountryId(country.id)}
-                  aria-pressed={countryId === country.id}
-                  className={`shrink-0 rounded-full border px-3 py-1.5 text-xs transition active:scale-95 ${
-                    countryId === country.id
-                      ? 'border-cyan-500 bg-cyan-500/10 text-cyan-300'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
-                  }`}
-                >
-                  {country.name}
-                </button>
-              ))}
-            </div>
-          </>
+          <label className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 focus-within:border-indigo-500">
+            <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+            <span className="sr-only">{t('common.search')}</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('common.search')}
+              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+            />
+          </label>
         )}
       </div>
 
@@ -714,7 +689,7 @@ export default function ProgramsView() {
                 mandatorySubjectsError={mandatorySubjectsQuery.isError}
                 mandatorySubjectsNeedsDiagnosis={!canCheckMandatorySubjects}
                 selected={selected}
-                disabled={isSyncingPrograms || isLoadingSavedPrograms}
+                disabled={isLoadingSavedPrograms}
                 onToggle={handleToggleProgram}
               />
             )

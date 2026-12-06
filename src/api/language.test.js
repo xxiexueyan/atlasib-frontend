@@ -23,6 +23,7 @@ import {
   getRecommendedSubjectMatrix,
   getSelectedScenarioId,
   isProfileNotFoundError,
+  requiresExternalLanguageStudy,
 } from './harmonizerData.js'
 import { userProgramApi } from './userPrograms.js'
 
@@ -212,6 +213,48 @@ test('claiming an email encodes the profile ID and sends the report request', as
   })
 })
 
+test('email snapshots use the full planning contract and active plan ID', async () => {
+  const previousAdapter = client.defaults.adapter
+  let requestConfig
+  const planningSnapshot = {
+    schema_version: '2.0',
+    selection_revision: 4,
+    plans: [{ plan_id: 'stem-plan' }, { plan_id: 'humanities-plan' }],
+  }
+  client.defaults.adapter = async (config) => {
+    requestConfig = config
+    return {
+      data: { success: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }
+  }
+
+  try {
+    await userProgramApi.claimProfileEmail(
+      'profile-1',
+      'student@example.com',
+      'zh',
+      planningSnapshot.plans,
+      'humanities-plan',
+      planningSnapshot,
+    )
+  } finally {
+    client.defaults.adapter = previousAdapter
+  }
+
+  assert.equal(
+    JSON.parse(requestConfig.data).active_plan_id,
+    'humanities-plan',
+  )
+  assert.deepEqual(
+    JSON.parse(requestConfig.data).planning_snapshot,
+    planningSnapshot,
+  )
+})
+
 test('program fit status distinguishes external language requirements', () => {
   assert.equal(
     getProgramFitStatus(
@@ -226,6 +269,31 @@ test('program fit status distinguishes external language requirements', () => {
   )
   assert.equal(getProgramFitStatus({}, true), 'FULLY_COVERED')
   assert.equal(getProgramFitStatus({}, false), 'UNFIT')
+})
+
+test('external language markers follow each scenario field independently', () => {
+  const stemScenario = {
+    scenario_id: 'plan_stem',
+    external_language_study_required: true,
+    subjects: [
+      { subject_code: 'COMPUTER_SCIENCE' },
+      { subject_code: 'PHYSICS' },
+    ],
+  }
+  const languageScenario = {
+    scenario_id: 'plan_language_pathway',
+    external_language_study_required: true,
+    subjects: [{ subject_code: 'MATHEMATICS_AA' }],
+  }
+  const unrelatedScenario = {
+    scenario_id: 'plan_language_pathway',
+    external_language_study_required: false,
+    subjects: [{ subject_code: 'GERMAN_B' }],
+  }
+
+  assert.equal(requiresExternalLanguageStudy(stemScenario), true)
+  assert.equal(requiresExternalLanguageStudy(languageScenario), true)
+  assert.equal(requiresExternalLanguageStudy(unrelatedScenario), false)
 })
 
 test('required program subjects are taken from mandatory harmonizer requests only', () => {
@@ -505,6 +573,34 @@ test('multi-scenario calculation rejects an empty or oversized selection', () =>
       }),
     /1 到 50/,
   )
+})
+
+test('multi-scenario requests normalize duplicate and blank program IDs', async () => {
+  const previousAdapter = client.defaults.adapter
+  let requestConfig
+  client.defaults.adapter = async (config) => {
+    requestConfig = config
+    return {
+      data: { scenarios: [] },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }
+  }
+
+  try {
+    await calculateMultiScenario({
+      program_ids: ['program-1', 'program-1', ' ', 'program-2'],
+    })
+  } finally {
+    client.defaults.adapter = previousAdapter
+  }
+
+  assert.deepEqual(JSON.parse(requestConfig.data).program_ids, [
+    'program-1',
+    'program-2',
+  ])
 })
 
 test('multi-scenario API errors provide the missing program IDs', () => {

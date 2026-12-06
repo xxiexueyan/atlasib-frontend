@@ -39,6 +39,7 @@ function SoftEmailCaptureCardForm({
   onSaved,
   scenarios = null,
   activeScenarioId = null,
+  planningSnapshot = null,
   currentProfileId,
   initialEmail,
 }) {
@@ -85,6 +86,7 @@ function SoftEmailCaptureCardForm({
         currentLang,
         scenarios,
         activeScenarioId,
+        planningSnapshot,
       )
     } catch {
       setErrorKey('email_gate.err_failed')

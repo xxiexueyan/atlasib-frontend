@@ -26,9 +26,74 @@ import {
 } from '../api/harmonizerData.js'
 import { userProgramApi } from '../api/userPrograms.js'
 import { usePlan } from '../context/PlanContext.jsx'
+import {
+  isPlanningResponseStale,
+  normalizePlanningResponse,
+} from '../api/planning.js'
 
 function asList(value) {
   return Array.isArray(value) ? value : []
+}
+
+function getPlanTitle(plan, t) {
+  if (typeof plan?.name === 'string' && plan.name.trim()) return plan.name
+  if (plan?.title_key) {
+    const translated = t(`harmonizer.plan_titles.${plan.title_key}`, {
+      ...plan.title_params,
+      defaultValue: '',
+    })
+    if (translated) return translated
+  }
+  const role = asList(plan?.roles)[0]
+  if (role) {
+    const translated = t(`harmonizer.plan_roles.${role}`, {
+      defaultValue: '',
+    })
+    if (translated) return translated
+  }
+  return t('harmonizer.plan_fallback_title')
+}
+
+function getCurriculumDifferences(plan, referencePlan) {
+  if (!referencePlan || plan?.plan_id === referencePlan?.plan_id) return []
+  const currentSubjects = new Map(
+    asList(plan?.subjects).map((subject) => [subject.subject_code, subject]),
+  )
+  const referenceSubjects = new Map(
+    asList(referencePlan?.subjects).map((subject) => [
+      subject.subject_code,
+      subject,
+    ]),
+  )
+  const differences = []
+
+  for (const [subjectCode, subject] of currentSubjects) {
+    const referenceSubject = referenceSubjects.get(subjectCode)
+    if (!referenceSubject) {
+      differences.push({
+        code: 'added_subject',
+        subject: subject.subject_name ?? subjectCode,
+        level: subject.level,
+      })
+    } else if (referenceSubject.level !== subject.level) {
+      differences.push({
+        code: 'level_changed',
+        subject: subject.subject_name ?? subjectCode,
+        from: referenceSubject.level,
+        to: subject.level,
+      })
+    }
+  }
+  for (const [subjectCode, subject] of referenceSubjects) {
+    if (!currentSubjects.has(subjectCode)) {
+      differences.push({
+        code: 'removed_subject',
+        subject: subject.subject_name ?? subjectCode,
+        level: subject.level,
+      })
+    }
+  }
+  return differences.slice(0, 4)
 }
 
 function getProgramId(program) {
@@ -77,24 +142,43 @@ function getErrorInfo(error, t) {
 function ProgramFitCard({ program, covered, onRemove, removing }) {
   const { t, i18n } = useTranslation()
   const fitStatus = getProgramFitStatus(program, covered)
+  const subjectStatus =
+    program.subject_status ??
+    (fitStatus === 'UNFIT' ? 'not_met' : fitStatus ? 'met' : 'unknown')
+  const scoreStatus = program.score_status ?? 'not_assessed'
+  const languageStatus =
+    program.language_status ??
+    (fitStatus === 'SUBJECT_FIT_EXTERNAL_LANG_REQ'
+      ? 'action_required'
+      : 'unknown')
   const needsExternalLanguageTest =
+    languageStatus === 'action_required' ||
     fitStatus === 'SUBJECT_FIT_EXTERNAL_LANG_REQ'
-  const isUnfit = fitStatus === 'UNFIT'
+  const isUnfit = subjectStatus === 'not_met'
+  const isUnknown = subjectStatus === 'unknown'
   const statusClass = needsExternalLanguageTest
     ? 'border-cyan-800/60'
+    : isUnknown
+      ? 'border-slate-700'
     : isUnfit
       ? 'border-amber-900/60'
       : 'border-emerald-900/40'
   const badgeClass = needsExternalLanguageTest
     ? 'border-cyan-700 bg-cyan-950 text-cyan-300'
+    : isUnknown
+      ? 'border-slate-700 bg-slate-900 text-slate-300'
     : isUnfit
       ? 'border-amber-800 bg-amber-950 text-amber-300'
       : 'border-emerald-800 bg-emerald-950 text-emerald-300'
   const badgeLabel = needsExternalLanguageTest
-    ? `⚠️ ${t('status_badges.subject_fit_lang_req')}`
-    : isUnfit
-      ? `❌ ${t('status_badges.unfit')}`
-      : `✅ ${t('status_badges.fully_covered')}`
+    ? `⚠ ${t('status_badges.language_action_required')}`
+    : isUnknown
+      ? t('status_badges.requirements_unknown')
+      : isUnfit
+        ? `❌ ${t('status_badges.unfit')}`
+        : scoreStatus === 'not_assessed'
+          ? t('status_badges.subject_met_score_pending')
+          : t('status_badges.conditions_met')
 
   return (
     <article
@@ -134,6 +218,20 @@ function ProgramFitCard({ program, covered, onRemove, removing }) {
           </button>
         </div>
       )}
+      <div className="mt-2 grid gap-1 border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+        <p>
+          {t('harmonizer.subject_condition')}：
+          {t(`harmonizer.condition_status.${subjectStatus}`)}
+        </p>
+        <p>
+          {t('harmonizer.score_condition')}：
+          {t(`harmonizer.score_status.${scoreStatus}`)}
+        </p>
+        <p>
+          {t('harmonizer.language_condition')}：
+          {t(`harmonizer.language_status.${languageStatus}`)}
+        </p>
+      </div>
       {needsExternalLanguageTest && (
         <div className="mt-2.5 w-full space-y-1 rounded-xl border border-slate-800/80 bg-slate-950/80 p-2.5 text-[11px] leading-relaxed text-slate-300">
           <div className="flex items-center gap-1 text-[11px] font-semibold text-cyan-400">
@@ -159,8 +257,11 @@ function ScenarioPrintCard({ scenario, selectedProgramIds, t, language }) {
 
   return (
     <div className="scenario-print-card">
-      <h1>AtlasIB · {scenario.name}</h1>
+      <h1>AtlasIB · {getPlanTitle(scenario, t)}</h1>
       <p>{scenario.strategy_tag}</p>
+      {requiresExternalLanguageStudy(scenario) && (
+        <p>{t('harmonizer.ext_lang_required')}</p>
+      )}
       <p>
         {t('harmonizer.coverage')} {scenario.coverage_rate_percent}% ·{' '}
         {asList(scenario.covered_programs).length}/
@@ -190,7 +291,7 @@ function ScenarioPrintCard({ scenario, selectedProgramIds, t, language }) {
           </li>
         ))}
       </ul>
-      <h2>{t('harmonizer.subjects', { name: scenario.name })}</h2>
+      <h2>{t('harmonizer.subjects', { name: getPlanTitle(scenario, t) })}</h2>
       <ol>
         {asList(scenario.subjects).map((subject) => (
           <li key={subject.subject_code}>
@@ -211,6 +312,7 @@ export default function HarmonizerView() {
   const { t, i18n } = useTranslation()
   const {
     selectedProgramIds,
+    selectionRevision,
     setActiveTab,
     toggleProgram,
     removeProgramsFromSelection,
@@ -220,6 +322,7 @@ export default function HarmonizerView() {
     isSyncingPrograms,
     activeScenario,
     activeScenarioIsStale,
+    activeScenarioIsLegacy,
     applyScenarioAsActive,
     clearExpiredProfile,
   } = usePlan()
@@ -227,18 +330,41 @@ export default function HarmonizerView() {
   const [applyError, setApplyError] = useState('')
 
   const harmonizeQuery = useQuery({
-    queryKey: ['harmonize_multi', selectedProgramIds, currentProfileId],
+    queryKey: [
+      'harmonize_multi',
+      selectedProgramIds,
+      currentProfileId,
+      selectionRevision,
+    ],
     queryFn: async () => {
       const payload = {
         program_ids: selectedProgramIds,
+        selection_revision: selectionRevision,
         ...(currentProfileId ? { profile_id: currentProfileId } : {}),
       }
       try {
-        return await calculateMultiScenario(payload)
+        const response = await calculateMultiScenario(payload)
+        if (isPlanningResponseStale(response, selectionRevision)) {
+          throw new Error('Selection changed while generating the plan.')
+        }
+        return normalizePlanningResponse(response, {
+          selectedProgramIds,
+          selectionRevision,
+        })
       } catch (error) {
         if (currentProfileId && isProfileNotFoundError(error)) {
           clearExpiredProfile(currentProfileId)
-          return calculateMultiScenario({ program_ids: selectedProgramIds })
+          const response = await calculateMultiScenario({
+            program_ids: selectedProgramIds,
+            selection_revision: selectionRevision,
+          })
+          if (isPlanningResponseStale(response, selectionRevision)) {
+            throw new Error('Selection changed while generating the plan.')
+          }
+          return normalizePlanningResponse(response, {
+            selectedProgramIds,
+            selectionRevision,
+          })
         }
         throw error
       }
@@ -314,7 +440,7 @@ export default function HarmonizerView() {
 
   function saveCurrentScenario() {
     setApplyError('')
-    const result = applyScenarioAsActive(currentScenario)
+    const result = applyScenarioAsActive(currentScenario, harmonizeData)
     if (!result.success) setApplyError(result.error)
   }
 
@@ -327,6 +453,7 @@ export default function HarmonizerView() {
     : null
   const coveredPrograms = asList(currentScenario?.covered_programs)
   const uncoveredPrograms = asList(currentScenario?.uncovered_programs)
+  const unknownPrograms = asList(currentScenario?.unknown_programs)
   const subjects = asList(currentScenario?.subjects)
   const invalidProgramIds = errorInfo?.programIds ?? []
   const isCurrentScenarioSaved =
@@ -386,17 +513,9 @@ export default function HarmonizerView() {
         }
       `}</style>
 
-      <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
-          {t('harmonizer.section')}
-        </p>
-        <h2 id="harmonizer-heading" className="text-lg font-bold text-white">
-          {t('harmonizer.title')}
-        </h2>
-        <p className="text-xs text-slate-400">
-          {t('harmonizer.subtitle')}
-        </p>
-      </div>
+      <h2 id="harmonizer-heading" className="text-lg font-bold text-white">
+        {t('harmonizer.title')}
+      </h2>
 
       <section
         aria-label={t('harmonizer.current_programs', { count: selectedProgramIds.length })}
@@ -430,7 +549,7 @@ export default function HarmonizerView() {
                 type="button"
                 aria-label={`${t('common.remove')} ${programId}`}
                 title={t('harmonizer.remove')}
-                disabled={isSyncingPrograms || selectedProgramIds.length <= 1}
+                disabled={isSyncingPrograms}
                 onClick={() => removeSelectedProgram(programId)}
                 className="rounded-full p-0.5 text-slate-400 hover:bg-red-900/60 hover:text-red-200 disabled:opacity-40"
               >
@@ -447,6 +566,14 @@ export default function HarmonizerView() {
           className="rounded-xl border border-amber-800 bg-amber-950/40 p-3 text-xs text-amber-200"
         >
           {t('harmonizer.stale')}
+        </p>
+      )}
+      {activeScenarioIsLegacy && !activeScenarioIsStale && (
+        <p
+          role="status"
+          className="rounded-xl border border-slate-700 bg-slate-900/70 p-3 text-xs text-slate-300"
+        >
+          {t('harmonizer.legacy_saved_plan')}
         </p>
       )}
 
@@ -517,26 +644,6 @@ export default function HarmonizerView() {
 
       {harmonizeQuery.isSuccess && harmonizeData && (
         <>
-          {asList(harmonizeData.universal_warnings).length > 0 && (
-            <section
-              aria-label={t('harmonizer.universal_warnings')}
-              className="space-y-1.5 rounded-xl border border-amber-800 bg-amber-950/30 p-3"
-            >
-              <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('harmonizer.universal_warnings')}
-              </h3>
-              {harmonizeData.universal_warnings.map((warning, index) => (
-                <p
-                  key={`${warning}-${index}`}
-                  className="text-[11px] leading-relaxed text-amber-100/90"
-                >
-                  · {warning}
-                </p>
-              ))}
-            </section>
-          )}
-
           {scenarios.length > 1 && (
             <div
               role="tablist"
@@ -546,7 +653,20 @@ export default function HarmonizerView() {
               {scenarios.map((scenario) => {
                 const isActive =
                   scenario.scenario_id === currentScenario?.scenario_id
-                const coveredCount = asList(scenario.covered_programs).length
+                const coveredCount =
+                  scenario.coverage?.subject_met_count ??
+                  asList(scenario.covered_programs).length
+                const unmetCount = scenario.coverage?.subject_not_met_count ?? 0
+                const unknownCount = scenario.coverage?.subject_unknown_count ?? 0
+                const recommendedScenario =
+                  scenarios.find(
+                    (item) =>
+                      item.plan_id === harmonizeData.recommended_plan_id,
+                  ) ?? scenarios[0]
+                const differences = getCurriculumDifferences(
+                  scenario,
+                  recommendedScenario,
+                )
                 return (
                   <button
                     key={scenario.scenario_id}
@@ -571,7 +691,7 @@ export default function HarmonizerView() {
                           isActive ? 'text-white' : 'text-slate-300'
                         }`}
                       >
-                        {scenario.name}
+                        {getPlanTitle(scenario, t)}
                       </span>
                       <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
                         {scenario.strategy_tag}
@@ -602,6 +722,28 @@ export default function HarmonizerView() {
                       ({coveredCount}/{harmonizeData.total_selected_programs}
                       )
                     </span>
+                    <span className="text-[10px] text-slate-500">
+                      {t('harmonizer.coverage_breakdown', {
+                        met: coveredCount,
+                        notMet: unmetCount,
+                        unknown: unknownCount,
+                      })}
+                    </span>
+                    {differences.length > 0 && (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {differences.map((difference) => (
+                          <span
+                            key={`${difference.code}-${difference.subject}`}
+                            className="rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-300"
+                          >
+                            {t(
+                              `harmonizer.curriculum_difference.${difference.code}`,
+                              difference,
+                            )}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -610,51 +752,6 @@ export default function HarmonizerView() {
 
           {currentScenario && (
             <>
-              <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-3.5">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t('harmonizer.covered', { count: coveredPrograms.length })}
-                    </h3>
-                    <span className="text-[10px] font-normal text-slate-400">
-                      {t('harmonizer.fit_check')}
-                    </span>
-                  </div>
-                  {coveredPrograms.length > 0 ? (
-                    coveredPrograms.map((program) => (
-                      <ProgramFitCard
-                        key={program.program_id}
-                        program={program}
-                        covered
-                      />
-                    ))
-                  ) : (
-                    <p className="rounded-lg bg-slate-950/70 p-2 text-[11px] text-slate-400">
-                      {t('harmonizer.no_coverage')}
-                    </p>
-                  )}
-                </div>
-
-                {uncoveredPrograms.length > 0 && (
-                  <div className="space-y-1.5 border-t border-slate-800 pt-2">
-                    <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
-                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t('harmonizer.uncovered', { count: uncoveredPrograms.length })}
-                    </h3>
-                    {uncoveredPrograms.map((program) => (
-                      <ProgramFitCard
-                        key={program.program_id}
-                        program={program}
-                        covered={false}
-                        onRemove={removeSelectedProgram}
-                        removing={isSyncingPrograms}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-
               <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -663,7 +760,9 @@ export default function HarmonizerView() {
                         className="h-4 w-4 text-indigo-400"
                         aria-hidden="true"
                       />
-                      {t('harmonizer.subjects', { name: currentScenario.name })}
+                      {t('harmonizer.subjects', {
+                        name: getPlanTitle(currentScenario, t),
+                      })}
                     </h3>
                     <p className="mt-1 text-[10px] text-slate-400">
                       {currentScenario.strategy_tag}
@@ -745,6 +844,67 @@ export default function HarmonizerView() {
                 </div>
               </section>
 
+              <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-3.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('harmonizer.subjects_met', { count: coveredPrograms.length })}
+                    </h3>
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t('harmonizer.fit_check')}
+                    </span>
+                  </div>
+                  {coveredPrograms.length > 0 ? (
+                    coveredPrograms.map((program) => (
+                      <ProgramFitCard
+                        key={program.program_id}
+                        program={program}
+                        covered
+                      />
+                    ))
+                  ) : (
+                    <p className="rounded-lg bg-slate-950/70 p-2 text-[11px] text-slate-400">
+                      {t('harmonizer.no_coverage')}
+                    </p>
+                  )}
+                </div>
+
+                {uncoveredPrograms.length > 0 && (
+                  <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                    <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('harmonizer.uncovered', { count: uncoveredPrograms.length })}
+                    </h3>
+                    {uncoveredPrograms.map((program) => (
+                      <ProgramFitCard
+                        key={program.program_id}
+                        program={program}
+                        covered={false}
+                        onRemove={removeSelectedProgram}
+                        removing={isSyncingPrograms}
+                      />
+                    ))}
+                  </div>
+                )}
+                {unknownPrograms.length > 0 && (
+                  <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                    <h3 className="text-[11px] font-bold text-slate-300">
+                      {t('harmonizer.requirements_unknown', {
+                        count: unknownPrograms.length,
+                      })}
+                    </h3>
+                    {unknownPrograms.map((program) => (
+                      <ProgramFitCard
+                        key={program.program_id}
+                        program={program}
+                        covered={false}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
               <section className="space-y-2 rounded-2xl border border-indigo-900/50 bg-gradient-to-r from-indigo-950/40 via-slate-900 to-cyan-950/30 p-3.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
                   <Target className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
@@ -773,7 +933,28 @@ export default function HarmonizerView() {
               <SoftEmailCaptureCard
                 scenarios={harmonizeData?.scenarios ?? null}
                 activeScenarioId={currentScenario?.scenario_id ?? null}
+                planningSnapshot={harmonizeData}
               />
+
+              {asList(harmonizeData.universal_warnings).length > 0 && (
+                <section
+                  aria-label={t('harmonizer.universal_warnings')}
+                  className="space-y-1.5 rounded-xl border border-amber-800 bg-amber-950/30 p-3"
+                >
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('harmonizer.universal_warnings')}
+                  </h3>
+                  {harmonizeData.universal_warnings.map((warning, index) => (
+                    <p
+                      key={`${warning}-${index}`}
+                      className="text-[11px] leading-relaxed text-amber-100/90"
+                    >
+                      · {warning}
+                    </p>
+                  ))}
+                </section>
+              )}
 
               {applyError && (
                 <p role="alert" className="text-xs text-red-300">
@@ -799,7 +980,9 @@ export default function HarmonizerView() {
                 </button>
               </div>
               <div className="sr-only" aria-live="polite">
-                {t('harmonizer.current_scenario', { name: currentScenario.name })}
+                {t('harmonizer.current_scenario', {
+                  name: getPlanTitle(currentScenario, t),
+                })}
               </div>
               <ScenarioPrintCard
                 scenario={currentScenario}

@@ -9,13 +9,14 @@ import {
 import i18n from '../i18n.js'
 import { authApi } from '../api/auth.js'
 import { userProgramApi } from '../api/userPrograms.js'
+import { createSerialTaskQueue } from '../api/selectionSync.js'
 
 const PlanContext = createContext(null)
 const PROFILE_STORAGE_KEY = 'atlasib_profile_id'
 const PROGRAMS_STORAGE_KEY = 'atlasib_selected_program_ids'
 const DEVICE_STORAGE_KEY = 'atlasib_client_device_id'
 const EMAIL_STORAGE_KEY = 'atlasib_saved_email'
-const initialProgramIds = ['waterloo_se', 'oxford_cs']
+const initialProgramIds = []
 const defaultWizardAnswers = {
   primaryLanguage: 'Chinese',
   primaryLangLevel: 'native_a',
@@ -192,6 +193,7 @@ export function PlanProvider({ children }) {
   )
   const [selectedProgramIds, setSelectedProgramIds] =
     useState(readStoredProgramIds)
+  const [selectionRevision, setSelectionRevision] = useState(0)
   const [activeTab, setActiveTab] = useState('wizard')
   const [wizardAnswers, setWizardAnswers] = useState(defaultWizardAnswers)
   const [diagnosisResult, setDiagnosisResult] = useState(null)
@@ -221,13 +223,21 @@ export function PlanProvider({ children }) {
   const profileIdRef = useRef(currentProfileId)
   const selectedProgramIdsRef = useRef(selectedProgramIds)
   const syncingRef = useRef(false)
+  const selectionSyncQueueRef = useRef(createSerialTaskQueue())
+  const pendingSelectionSyncsRef = useRef(0)
   const skipHydrationForProfileRef = useRef(null)
   const retryModeRef = useRef('load')
 
   const updateSelectedProgramIds = useCallback((ids) => {
     const normalizedIds = normalizeProgramIds(ids)
+    const changed =
+      normalizedIds.length !== selectedProgramIdsRef.current.length ||
+      normalizedIds.some(
+        (id, index) => id !== selectedProgramIdsRef.current[index],
+      )
     selectedProgramIdsRef.current = normalizedIds
     setSelectedProgramIds(normalizedIds)
+    if (changed) setSelectionRevision((revision) => revision + 1)
     try {
       window.localStorage.setItem(
         PROGRAMS_STORAGE_KEY,
@@ -766,26 +776,67 @@ export function PlanProvider({ children }) {
     [],
   )
 
+  const persistSelectionSnapshot = useCallback(
+    async (profileId, programIds, previousIds) => {
+      const snapshot = [...programIds]
+      pendingSelectionSyncsRef.current += 1
+      syncingRef.current = true
+      setIsSyncingPrograms(true)
+      setPersistenceError('')
+
+      const operation = selectionSyncQueueRef.current(async () => {
+          const response = await userProgramApi.batchSavePrograms(
+            profileId,
+            snapshot,
+          )
+          if (
+            snapshot.every(
+              (id, index) => selectedProgramIdsRef.current[index] === id,
+            ) &&
+            snapshot.length === selectedProgramIdsRef.current.length
+          ) {
+            const authoritativeIds = Array.isArray(response?.program_ids)
+              ? response.program_ids
+              : Array.isArray(response)
+                ? response.map((item) => item.program_id).filter(Boolean)
+                : snapshot
+            updateSelectedProgramIds(authoritativeIds)
+          }
+          return { success: true }
+        })
+        .catch((error) => {
+          if (
+            snapshot.every(
+              (id, index) => selectedProgramIdsRef.current[index] === id,
+            ) &&
+            snapshot.length === selectedProgramIdsRef.current.length
+          ) {
+            updateSelectedProgramIds(previousIds)
+          }
+          throw error
+        })
+        .finally(() => {
+          pendingSelectionSyncsRef.current = Math.max(
+            0,
+            pendingSelectionSyncsRef.current - 1,
+          )
+          syncingRef.current = pendingSelectionSyncsRef.current > 0
+          setIsSyncingPrograms(pendingSelectionSyncsRef.current > 0)
+        })
+
+      return operation
+    },
+    [updateSelectedProgramIds],
+  )
+
   const toggleProgram = useCallback(
     async (id) => {
       if (typeof id !== 'string' || !id.trim()) {
         throw new TypeError('Program ID must be a non-empty string.')
       }
-      if (syncingRef.current) {
-        const reason = i18n.t('app.sync_in_progress')
-        setPersistenceError(reason)
-        return { success: false, reason }
-      }
-
       const programId = id.trim()
       const currentIds = selectedProgramIdsRef.current
       const isSelected = currentIds.includes(programId)
-      if (isSelected && currentIds.length <= 1) {
-        const reason = i18n.t('app.one_program_required')
-        setPersistenceError(reason)
-        return { success: false, reason }
-      }
-
       const nextIds = isSelected
         ? currentIds.filter((currentId) => currentId !== programId)
         : [...currentIds, programId]
@@ -794,31 +845,20 @@ export function PlanProvider({ children }) {
       const profileId = profileIdRef.current
       if (!profileId) return { success: true }
 
-      syncingRef.current = true
-      setIsSyncingPrograms(true)
-      setPersistenceError('')
       try {
-        if (isSelected) {
-          await userProgramApi.removeProgram(profileId, programId)
-        } else {
-          await userProgramApi.addProgram(profileId, programId)
-        }
+        await persistSelectionSnapshot(profileId, nextIds, currentIds)
         retryModeRef.current = null
         return { success: true }
       } catch (error) {
-        updateSelectedProgramIds(currentIds)
         retryModeRef.current = 'save'
         const message = i18n.t('app.sync_rolled_back', {
           error: getErrorMessage(error),
         })
         setPersistenceError(message)
         return { success: false, error: message }
-      } finally {
-        syncingRef.current = false
-        setIsSyncingPrograms(false)
       }
     },
-    [updateSelectedProgramIds],
+    [persistSelectionSnapshot, updateSelectedProgramIds],
   )
 
   const batchApplyDiagnosisPrograms = useCallback(
@@ -921,17 +961,25 @@ export function PlanProvider({ children }) {
   )
 
   const applyScenarioAsActive = useCallback(
-    (scenario) => {
-      if (!scenario?.scenario_id || !Array.isArray(scenario.subjects)) {
+    (scenario, planningSnapshot = null) => {
+      const planId = scenario?.plan_id ?? scenario?.scenario_id
+      if (!planId || !Array.isArray(scenario.subjects)) {
         throw new TypeError('A valid scenario with subjects is required.')
       }
       const payload = {
-        scenario_id: scenario.scenario_id,
+        plan_id: planId,
+        scenario_id: planId,
         scenario_name: scenario.name,
         profile_id: profileIdRef.current,
         program_ids: [...selectedProgramIdsRef.current],
-        subjects: scenario.subjects,
+        selection_revision: planningSnapshot?.selection_revision ?? null,
+        schema_version: planningSnapshot?.schema_version ?? 'legacy',
+        engine_version: planningSnapshot?.engine_version ?? 'unknown',
+        requirement_snapshot_version:
+          planningSnapshot?.requirement_snapshot_version ?? 'unknown',
+        plan: scenario,
         saved_at: Date.now(),
+        subjects: scenario.subjects,
       }
 
       try {
@@ -963,6 +1011,10 @@ export function PlanProvider({ children }) {
       activeScenario.program_ids.some(
         (programId) => !selectedProgramIds.includes(programId),
       ))
+  const activeScenarioIsLegacy =
+    Boolean(activeScenario) &&
+    (!activeScenario.schema_version ||
+      activeScenario.schema_version === 'legacy')
 
   const retryProgramSync = useCallback(async () => {
     const profileId = profileIdRef.current
@@ -1054,6 +1106,7 @@ export function PlanProvider({ children }) {
         clientDeviceId,
         saveProfileId,
         selectedProgramIds,
+        selectionRevision,
         clearSelectedPrograms,
         toggleProgram,
         batchApplyDiagnosisPrograms,
@@ -1065,6 +1118,7 @@ export function PlanProvider({ children }) {
         setDiagnosisResult,
         activeScenario,
         activeScenarioIsStale,
+        activeScenarioIsLegacy,
         applyScenarioAsActive,
         removeProgramsFromSelection,
         clearExpiredProfile,

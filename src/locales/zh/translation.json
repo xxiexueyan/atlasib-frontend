@@ -124,6 +124,15 @@
     "finish_diagnosis": "完成诊断后核验",
     "subjects_unavailable": "暂时无法读取，请稍后重试",
     "no_subjects": "暂无专业必修科目",
+    "requirement_state": {
+      "loading": "正在核验专业要求…",
+      "error": "要求加载失败，请重试",
+      "needs_diagnosis": "完成诊断后核验",
+      "verified_requirements": "已有明确科目要求",
+      "verified_no_specific_requirements": "已确认暂无特定科目要求",
+      "unverified": "现有要求待核实",
+      "unknown": "暂时无法确认专业科目要求"
+    },
     "work_permit": "工签 / 实习：",
     "coop": "提供 Co-op 带薪实习；毕业工签政策请以目的地官方规定为准。",
     "no_coop": "暂无 Co-op；毕业工签政策请以目的地官方规定为准。",
@@ -181,9 +190,25 @@
     "section": "多志愿 · 多路线比较",
     "title": "IB 排课方案决策台",
     "subtitle": "对比不同课程路线分别覆盖哪些目标专业，以及各自的学习负荷。",
+    "plan_fallback_title": "IB 选课方案",
+    "plan_titles": {
+      "stem_priority": "理工优先",
+      "humanities_priority": "人文社科优先",
+      "coverage": "覆盖更多目标",
+      "focused": "专业聚焦",
+      "reduced_load": "降低负荷"
+    },
+    "plan_roles": {
+      "stem_priority": "理工优先",
+      "humanities_priority": "人文社科优先",
+      "coverage": "覆盖更多目标",
+      "focused": "专业聚焦",
+      "reduced_load": "降低负荷"
+    },
     "current_programs": "当前志愿 ({{count}})",
     "add_program": "添加志愿",
     "stale": "志愿已变更，之前保存的最终方案可能已过期，请重新选择并保存方案。",
+    "legacy_saved_plan": "当前保存方案由旧版本生成。结果仍可查看，建议重新生成后再确认。",
     "loading": "正在生成并比较排课路线…",
     "too_many": "当前选择了 {{count}} 个志愿，超过接口支持的 50 个上限。请先调整志愿组合。",
     "manage": "管理志愿",
@@ -191,7 +216,29 @@
     "choose_programs": "去选择专业",
     "universal_warnings": "通用提醒",
     "covered": "本方案可兼顾申报的大学志愿 ({{count}})",
+    "subjects_met": "已录入科目要求满足 ({{count}})",
     "uncovered": "本方案未兼顾的志愿 ({{count}})",
+    "requirements_unknown": "要求待核实 ({{count}})",
+    "subject_condition": "科目条件",
+    "score_condition": "成绩条件",
+    "language_condition": "语言条件",
+    "condition_status": {
+      "met": "已满足",
+      "not_met": "不满足",
+      "unknown": "待核实"
+    },
+    "score_status": {
+      "met": "已满足",
+      "not_met": "未达到",
+      "not_assessed": "尚未提供或评估",
+      "unknown": "待核实"
+    },
+    "language_status": {
+      "satisfied": "已有满足证据",
+      "action_required": "仍需完成语言证明或考试",
+      "unknown": "待核实",
+      "not_applicable": "不适用"
+    },
     "fit_check": "核验数理与授课语种",
     "fully_covered": "全达标 (纯英授课)",
     "external_language": "学科达标 · 需外考语言",
@@ -210,10 +257,16 @@
     "saved_plan": "已设为最终选课案",
     "export": "导出 PDF",
     "recommended": "推荐",
-    "ext_lang_required": "需课外学外语",
+    "ext_lang_required": "需额外学习外语",
     "ext_lang_required_desc": "IB 六门课不变，另需校外报班并备考语言考试。",
     "ext_lang_not_required": "纯英路线，无需额外学外语",
     "coverage": "覆盖率",
+    "coverage_breakdown": "满足 {{met}} · 不满足 {{notMet}} · 待核实 {{unknown}}",
+    "curriculum_difference": {
+      "added_subject": "增加 {{subject}} {{level}}",
+      "removed_subject": "不选 {{subject}} {{level}}",
+      "level_changed": "{{subject}}：{{from}} → {{to}}"
+    },
     "retry": "重试",
     "program_not_found": "部分已选专业已下架或不存在",
     "failed": "多方案排课失败",
@@ -245,19 +298,39 @@
   "status_badges": {
     "fully_covered": "全达标",
     "subject_fit_lang_req": "学科达标 · 需外考语言",
-    "unfit": "不兼容"
+    "unfit": "科目要求不满足",
+    "language_action_required": "科目要求满足 · 有语言任务",
+    "requirements_unknown": "要求待核实",
+    "subject_met_score_pending": "科目要求满足 · 成绩未评估",
+    "conditions_met": "已知条件满足"
   },
   "wizard": {
     "section": "从兴趣到专业方向",
     "title": "零基础升学向导",
     "subtitle": "用简单问题和语言背景信息梳理目标。每一步都可以返回修改。",
     "report": "专属诊断报告",
-    "score_range": "当前诊断的 IB 目标区间",
-    "score_note": "这是一份基于问卷信息的初步参考，不代表录取保证或最终校内预估分。",
+    "existing_diagnosis_title": "你有一份上次的诊断报告",
+    "existing_diagnosis_desc": "可以继续查看上次结果；如果兴趣、目标、成绩或预算已经变化，也可以重新诊断。",
+    "continue_existing_diagnosis": "继续查看上次报告",
+    "restored_diagnosis_notice": "已恢复你最近一次的诊断结果。如情况有变化，可重新诊断。",
+    "score_range": "预估你能获取的 IB 分数",
     "reasoning": "推荐依据",
+    "reasoning_expand": "点击展开",
+    "reasoning_collapse": "收起",
     "recommendations": "推荐大学与专业",
     "recommendation_count": "{{universities}} 所院校 · {{programs}} 个专业",
     "search_recommendations": "搜索学校、专业或国家",
+    "recommendation_view_label": "推荐排序方式",
+    "recommendation_view": {
+      "balanced": "综合推荐",
+      "low_score": "低分优先",
+      "high_score": "高分优先"
+    },
+    "recommendation_view_desc": {
+      "balanced": "保留后端根据学科兴趣、国家偏好、预算及推荐数据生成的顺序。",
+      "low_score": "对同一批前 10 个推荐按录取分从低到高排列，录取分数据缺失的放在最后。",
+      "high_score": "对同一批前 10 个推荐按录取分从高到低排列，录取分数据缺失的放在最后。"
+    },
     "recommendation_tier": {
       "all": "全部",
       "reach": "冲刺",
