@@ -375,10 +375,32 @@ test('diagnosis payload submits selected languages using snake_case fields', () 
   })
 
   assert.equal(payload.primary_language, 'Greek')
-  assert.equal(payload.primary_lang_level, 'native_a')
   assert.equal(payload.secondary_language, 'English')
-  assert.equal(payload.secondary_lang_level, 'fluent_b_hl')
+  assert.equal('primary_lang_level' in payload, false)
+  assert.equal('secondary_lang_level' in payload, false)
   assert.equal('primaryLanguage' in payload, false)
+})
+
+test('diagnosis and harmonizer payloads allow no second language', () => {
+  const diagnosisPayload = buildDiagnosisPayload({
+    primaryLanguage: 'Chinese',
+    primaryLanguageConfirmed: true,
+    secondaryLanguage: '',
+    secondaryLanguageConfirmed: true,
+  })
+  const harmonizerPayload = buildHarmonizerPayload(['program-1'], {
+    answers: {
+      primaryLanguage: 'Chinese',
+      primaryLanguageConfirmed: true,
+      secondaryLanguage: '',
+      secondaryLanguageConfirmed: true,
+    },
+  })
+
+  assert.equal(diagnosisPayload.primary_language, 'Chinese')
+  assert.equal('secondary_language' in diagnosisPayload, false)
+  assert.equal(harmonizerPayload.primary_language, 'Chinese')
+  assert.equal('secondary_language' in harmonizerPayload, false)
 })
 
 test('diagnosis payload preserves expanded interest track values', () => {

@@ -9,24 +9,19 @@ function getProvidedLanguageValue(language, customLanguage) {
 }
 
 export function getLanguagePayload(answers = {}) {
-  return {
+  const payload = {
     primary_language: getLanguageValue(
       answers.primaryLanguage ?? answers.primary_language,
       answers.primaryLanguageCustom,
-      'Chinese',
+      '',
     ),
-    primary_lang_level:
-      answers.primaryLangLevel ?? answers.primary_lang_level ?? 'native_a',
-    secondary_language: getLanguageValue(
-      answers.secondaryLanguage ?? answers.secondary_language,
-      answers.secondaryLanguageCustom,
-      'English',
-    ),
-    secondary_lang_level:
-      answers.secondaryLangLevel ??
-      answers.secondary_lang_level ??
-      'fluent_b_hl',
   }
+  const secondaryLanguage = getProvidedLanguageValue(
+    answers.secondaryLanguage ?? answers.secondary_language,
+    answers.secondaryLanguageCustom,
+  )
+  if (secondaryLanguage) payload.secondary_language = secondaryLanguage
+  return payload
 }
 
 export function getExplicitLanguagePayload(answers = {}) {
@@ -39,18 +34,13 @@ export function getExplicitLanguagePayload(answers = {}) {
     answers.secondaryLanguageCustom,
   )
 
-  if (
-    !primaryLanguage ||
-    !secondaryLanguage ||
-    answers.primaryLanguageConfirmed === false ||
-    answers.secondaryLanguageConfirmed === false
-  ) {
+  if (!primaryLanguage || answers.primaryLanguageConfirmed === false) {
     return null
   }
 
   return {
     primary_language: primaryLanguage,
-    secondary_language: secondaryLanguage,
+    ...(secondaryLanguage ? { secondary_language: secondaryLanguage } : {}),
     ...(answers.primaryLangLevel || answers.primary_lang_level
       ? {
           primary_lang_level:

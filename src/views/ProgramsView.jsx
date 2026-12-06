@@ -360,7 +360,7 @@ export default function ProgramsView() {
     !isLoadingSavedPrograms &&
     (Boolean(currentProfileId) ||
       (Boolean(wizardAnswers.primaryLanguageConfirmed) &&
-        Boolean(wizardAnswers.secondaryLanguageConfirmed)))
+        Boolean(wizardAnswers.primaryLanguage)))
   const harmonizeQuery = useQuery({
     queryKey: [
       'harmonize_multi',
@@ -495,7 +495,7 @@ export default function ProgramsView() {
       additionalRecommendationIds.length > 0 &&
       (Boolean(currentProfileId) ||
         (Boolean(wizardAnswers.primaryLanguageConfirmed) &&
-          Boolean(wizardAnswers.secondaryLanguageConfirmed))),
+          Boolean(wizardAnswers.primaryLanguage))),
     retry: false,
   })
   const recommendationHarmonizeData = mergeHarmonizerScenarios([

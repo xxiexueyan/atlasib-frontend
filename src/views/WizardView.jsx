@@ -44,43 +44,6 @@ const languageOptions = [
   'Other',
 ]
 
-const primaryLanguageLevels = [
-  {
-    value: 'native_a',
-    label: '母语水平 · Language A',
-    description: '具备母语程度的阅读、写作与文学分析能力。',
-  },
-  {
-    value: 'proficient',
-    label: '熟练掌握',
-    description: '能够熟练使用该语言；具体课程层级由学校与 IB 课程设置确认。',
-  },
-]
-
-const secondaryLanguageLevels = [
-  {
-    value: 'fluent_b_hl',
-    label: '熟练高阶 · Language B HL（推荐）',
-    description:
-      '例如托福 95–105 / 雅思 7.0+；具体大学的语言豁免政策请以院校要求为准。',
-  },
-  {
-    value: 'bilingual_a',
-    label: '双语母语级 · Language A',
-    description: '第二语言也达到母语级，可按双语文凭路径评估。',
-  },
-  {
-    value: 'standard_b_sl',
-    label: '标准掌握 · Language B SL',
-    description: '希望适当减轻语言课负担，将 HL 名额留给其他科目。',
-  },
-  {
-    value: 'beginner_ab_initio',
-    label: '零基础 · Language ab initio SL',
-    description: '第二语言从入门开始学习，适合目标语言零基础的情况。',
-  },
-]
-
 const questions = [
   {
     key: 'school_level',
@@ -253,8 +216,7 @@ const questions = [
     key: 'language_background',
     type: 'language',
     title: '学生的母语及常用第二语言？',
-    subtitle:
-      'IB 官方硬性规定必须修读两门语言（Group 1 母语研究 + Group 2 语言习得），系统将结合目标大学要求为您定制最高性价比的语言层级。',
+    subtitle: '母语必选；如果暂时没有常用第二语言，可以跳过。',
   },
 ]
 
@@ -265,11 +227,26 @@ function LanguagePicker({
   onChange,
   onCustomChange,
   t,
+  optional = false,
 }) {
   return (
     <div className="space-y-2">
       <p className="text-xs font-semibold text-slate-200">{label}</p>
       <div className="flex flex-wrap gap-2">
+        {optional && (
+          <button
+            type="button"
+            aria-pressed={!value}
+            onClick={() => onChange('')}
+            className={`rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
+              !value
+                ? 'border-cyan-400 bg-cyan-950/70 text-cyan-100'
+                : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            {t('wizard.no_secondary_language')}
+          </button>
+        )}
         {languageOptions.map((language) => (
           <button
             key={language}
@@ -433,10 +410,10 @@ export default function WizardView() {
       (wizardAnswers.primaryLanguage !== 'Other' ||
         wizardAnswers.primaryLanguageCustom?.trim())
     const secondaryComplete =
-      wizardAnswers.secondaryLanguage &&
-      (wizardAnswers.secondaryLanguage !== 'Other' ||
-        wizardAnswers.secondaryLanguageCustom?.trim())
-    return primaryComplete && secondaryComplete && wizardAnswers.secondaryLangLevel
+      !wizardAnswers.secondaryLanguage ||
+      wizardAnswers.secondaryLanguage !== 'Other' ||
+      Boolean(wizardAnswers.secondaryLanguageCustom?.trim())
+    return primaryComplete && secondaryComplete
   })
   const result = diagnosisResult
   const programs = getRecommendedPrograms(result)
@@ -530,9 +507,8 @@ export default function WizardView() {
         nextAnswers.primaryLanguageConfirmed =
           nextAnswers.primaryLanguage === 'Other' && Boolean(value.trim())
       } else if (key === 'secondaryLanguage') {
-        nextAnswers.secondaryLanguageConfirmed =
-          value !== 'Other' ||
-          Boolean(nextAnswers.secondaryLanguageCustom?.trim())
+        nextAnswers.secondaryLanguageConfirmed = true
+        if (!value) nextAnswers.secondaryLanguageCustom = ''
       } else if (key === 'secondaryLanguageCustom') {
         nextAnswers.secondaryLanguageConfirmed =
           nextAnswers.secondaryLanguage === 'Other' && Boolean(value.trim())
@@ -931,10 +907,9 @@ export default function WizardView() {
           wizardAnswers.primaryLanguage &&
             (wizardAnswers.primaryLanguage !== 'Other' ||
               wizardAnswers.primaryLanguageCustom?.trim()) &&
-            wizardAnswers.secondaryLanguage &&
-            (wizardAnswers.secondaryLanguage !== 'Other' ||
-              wizardAnswers.secondaryLanguageCustom?.trim()) &&
-            wizardAnswers.secondaryLangLevel,
+            (!wizardAnswers.secondaryLanguage ||
+              wizardAnswers.secondaryLanguage !== 'Other' ||
+              Boolean(wizardAnswers.secondaryLanguageCustom?.trim())),
         )
       : Boolean(selectedValue)
 
@@ -1008,39 +983,6 @@ export default function WizardView() {
               }
               t={t}
             />
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-200">
-                {t('wizard.language_level_primary')}
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {primaryLanguageLevels.map((option) => {
-                  const selected =
-                    wizardAnswers.primaryLangLevel === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() =>
-                        updateLanguageAnswer('primaryLangLevel', option.value)
-                      }
-                      aria-pressed={selected}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        selected
-                          ? 'border-cyan-400 bg-indigo-600/20 text-white'
-                          : 'border-slate-800 bg-slate-950/70 text-slate-300'
-                      }`}
-                    >
-                      <span className="block text-xs font-bold">
-                        {copy(option.label)}
-                      </span>
-                      <span className="mt-1 block text-[10px] leading-relaxed text-slate-400">
-                        {copy(option.description)}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
             <LanguagePicker
               label={t('wizard.group2_language')}
               value={wizardAnswers.secondaryLanguage}
@@ -1052,38 +994,8 @@ export default function WizardView() {
                 updateLanguageAnswer('secondaryLanguageCustom', value)
               }
               t={t}
+              optional
             />
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-200">
-                {t('wizard.language_level_secondary')}
-              </p>
-              {secondaryLanguageLevels.map((option) => {
-                const selected =
-                  wizardAnswers.secondaryLangLevel === option.value
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() =>
-                      updateLanguageAnswer('secondaryLangLevel', option.value)
-                    }
-                    aria-pressed={selected}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
-                      selected
-                        ? 'border-cyan-400 bg-indigo-600/20 text-white'
-                        : 'border-slate-800 bg-slate-950/70 text-slate-300'
-                    }`}
-                  >
-                    <span className="block text-xs font-bold">
-                      {copy(option.label)}
-                    </span>
-                    <span className="mt-1 block text-[11px] leading-relaxed text-slate-400">
-                      {copy(option.description)}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
           </div>
         ) : (
           <div className="space-y-2">

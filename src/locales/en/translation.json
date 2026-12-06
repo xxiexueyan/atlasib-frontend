@@ -367,8 +367,9 @@
     "language_level_secondary": "Second-language proficiency and course preference",
     "diagnosis_failed": "Diagnosis submission failed. Check your connection and try again.",
     "tuition_unavailable": "Local tuition unavailable",
-    "group1_language": "First language (Group 1)",
-    "group2_language": "Second language (Group 2)",
+    "group1_language": "Native language",
+    "group2_language": "Common second language (optional)",
+    "no_secondary_language": "No second language",
     "fit_reason": "Why this program:",
     "copy": {
       "母语水平 · Language A": "Native-level · Language A",

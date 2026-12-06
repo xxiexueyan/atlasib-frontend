@@ -18,12 +18,10 @@ const DEVICE_STORAGE_KEY = 'atlasib_client_device_id'
 const EMAIL_STORAGE_KEY = 'atlasib_saved_email'
 const initialProgramIds = []
 const defaultWizardAnswers = {
-  primaryLanguage: 'Chinese',
-  primaryLangLevel: 'native_a',
+  primaryLanguage: '',
   primaryLanguageConfirmed: false,
-  secondaryLanguage: 'English',
-  secondaryLangLevel: 'fluent_b_hl',
-  secondaryLanguageConfirmed: false,
+  secondaryLanguage: '',
+  secondaryLanguageConfirmed: true,
 }
 const supportedLanguages = new Set([
   'Chinese',
@@ -129,6 +127,7 @@ function profileToDiagnosis(profile) {
 function profileToWizardAnswers(profile) {
   function languageAnswer(language, fallback) {
     const value = language || fallback
+    if (!value) return { language: '', custom: '' }
     return supportedLanguages.has(value)
       ? { language: value, custom: '' }
       : { language: 'Other', custom: value }
@@ -136,7 +135,7 @@ function profileToWizardAnswers(profile) {
 
   const primary = languageAnswer(
     profile.primary_language,
-    defaultWizardAnswers.primaryLanguage,
+    '',
   )
   const secondary = languageAnswer(
     profile.secondary_language,
@@ -153,13 +152,11 @@ function profileToWizardAnswers(profile) {
     primaryLanguage: primary.language,
     primaryLanguageCustom: primary.custom,
     primaryLanguageConfirmed: true,
-    primaryLangLevel:
-      profile.primary_lang_level ?? defaultWizardAnswers.primaryLangLevel,
+    primaryLangLevel: profile.primary_lang_level,
     secondaryLanguage: secondary.language,
     secondaryLanguageCustom: secondary.custom,
     secondaryLanguageConfirmed: true,
-    secondaryLangLevel:
-      profile.secondary_lang_level ?? defaultWizardAnswers.secondaryLangLevel,
+    secondaryLangLevel: profile.secondary_lang_level,
   }
 }
 

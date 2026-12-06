@@ -367,8 +367,9 @@
     "language_level_secondary": "第二语言掌握程度与选课倾向",
     "diagnosis_failed": "诊断提交失败，请检查网络后重试。",
     "tuition_unavailable": "原币学费暂不可用",
-    "group1_language": "第一母语（Group 1）",
-    "group2_language": "常用第二语言（Group 2）",
+    "group1_language": "母语",
+    "group2_language": "常用第二语言（选填）",
+    "no_secondary_language": "暂无第二语言",
     "fit_reason": "推荐理由："
   },
   "quick_entry": {
