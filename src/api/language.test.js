@@ -381,6 +381,25 @@ test('diagnosis payload submits selected languages using snake_case fields', () 
   assert.equal('primaryLanguage' in payload, false)
 })
 
+test('diagnosis payload preserves expanded interest track values', () => {
+  for (const interestTrack of [
+    'humanities',
+    'life_sciences',
+    'arts',
+    'undecided',
+  ]) {
+    const payload = buildDiagnosisPayload({
+      interest_track: interestTrack,
+      primaryLanguage: 'Chinese',
+      primaryLanguageConfirmed: true,
+      secondaryLanguage: 'English',
+      secondaryLanguageConfirmed: true,
+      secondaryLangLevel: 'fluent_b_hl',
+    })
+    assert.equal(payload.interest_track, interestTrack)
+  }
+})
+
 test('harmonizer request prefers the saved profile ID without stale language fields', () => {
   const payload = buildHarmonizerPayload(['program-1'], {
     profileId: 'profile-new',

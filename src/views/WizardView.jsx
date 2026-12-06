@@ -146,6 +146,26 @@ const questions = [
         label: '文理兼顾、综合应用',
         description: '希望兼顾兴趣、课程负担和未来就业。',
       },
+      {
+        value: 'humanities',
+        label: '人文社科与语言',
+        description: '喜欢文学、历史、社会、法律或语言类学习。',
+      },
+      {
+        value: 'life_sciences',
+        label: '生命科学与健康',
+        description: '对生物、医学、心理或健康相关领域感兴趣。',
+      },
+      {
+        value: 'arts',
+        label: '艺术与创意设计',
+        description: '喜欢视觉艺术、设计、音乐、影视或创意表达。',
+      },
+      {
+        value: 'undecided',
+        label: '还不确定',
+        description: '希望先比较不同方向，再逐步确定兴趣。',
+      },
     ],
   },
   {
