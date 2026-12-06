@@ -84,7 +84,7 @@ const secondaryLanguageLevels = [
 const questions = [
   {
     key: 'school_level',
-    title: '孩子目前就读学校的过往表现如何？',
+    title: '学生目前就读学校的过往表现如何？',
     subtitle: '大学会结合学校往届的学术表现理解申请成绩。',
     options: [
       {
@@ -106,7 +106,7 @@ const questions = [
   },
   {
     key: 'student_rank',
-    title: '孩子目前的平时成绩大约处于什么水平？',
+    title: '学生目前的平时成绩大约处于什么水平？',
     subtitle: '这有助于估计目前的学习基础，不代表最终录取结果。',
     options: [
       {
@@ -128,7 +128,7 @@ const questions = [
   },
   {
     key: 'interest_track',
-    title: '孩子更喜欢哪类学习与专业方向？',
+    title: '学生更喜欢哪类学习与专业方向？',
     subtitle: '兴趣方向有助于判断专业和先修科目的匹配度。',
     options: [
       {
