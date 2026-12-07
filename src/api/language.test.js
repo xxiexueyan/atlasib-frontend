@@ -398,9 +398,26 @@ test('diagnosis and harmonizer payloads allow no second language', () => {
   })
 
   assert.equal(diagnosisPayload.primary_language, 'Chinese')
-  assert.equal('secondary_language' in diagnosisPayload, false)
+  assert.equal(diagnosisPayload.secondary_language, null)
   assert.equal(harmonizerPayload.primary_language, 'Chinese')
   assert.equal('secondary_language' in harmonizerPayload, false)
+})
+
+test('language payloads omit a second language identical to the primary language', () => {
+  const answers = {
+    primaryLanguage: 'English',
+    primaryLanguageConfirmed: true,
+    secondaryLanguage: 'english',
+    secondaryLanguageConfirmed: true,
+  }
+
+  assert.equal(buildDiagnosisPayload(answers).secondary_language, null)
+  assert.equal(
+    'secondary_language' in buildHarmonizerPayload(['program-1'], {
+      answers,
+    }),
+    false,
+  )
 })
 
 test('diagnosis payload preserves expanded interest track values', () => {

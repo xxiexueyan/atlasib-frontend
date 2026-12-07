@@ -503,12 +503,32 @@ export default function WizardView() {
         nextAnswers.primaryLanguageConfirmed =
           value !== 'Other' ||
           Boolean(nextAnswers.primaryLanguageCustom?.trim())
+        if (
+          value &&
+          value !== 'Other' &&
+          nextAnswers.secondaryLanguage === value
+        ) {
+          nextAnswers.secondaryLanguage = ''
+          nextAnswers.secondaryLanguageCustom = ''
+        }
       } else if (key === 'primaryLanguageCustom') {
         nextAnswers.primaryLanguageConfirmed =
           nextAnswers.primaryLanguage === 'Other' && Boolean(value.trim())
       } else if (key === 'secondaryLanguage') {
         nextAnswers.secondaryLanguageConfirmed = true
-        if (!value) nextAnswers.secondaryLanguageCustom = ''
+        const primaryLanguage =
+          nextAnswers.primaryLanguage === 'Other'
+            ? nextAnswers.primaryLanguageCustom?.trim()
+            : nextAnswers.primaryLanguage
+        if (
+          !value ||
+          (value !== 'Other' &&
+            primaryLanguage &&
+            value.toLocaleLowerCase() === primaryLanguage.toLocaleLowerCase())
+        ) {
+          nextAnswers.secondaryLanguage = ''
+          nextAnswers.secondaryLanguageCustom = ''
+        }
       } else if (key === 'secondaryLanguageCustom') {
         nextAnswers.secondaryLanguageConfirmed =
           nextAnswers.secondaryLanguage === 'Other' && Boolean(value.trim())
