@@ -188,7 +188,23 @@
   },
   "harmonizer": {
     "section": "多志愿 · 多路线比较",
-    "title": "IB 排课方案决策台",
+    "title": "IB 选课方案",
+    "selected_summary": "已选 {{count}} 个专业 · 查看或修改",
+    "target_evaluation": "按方案目标评估",
+    "target_evaluation_premise": "评估假设你按本方案选课并达到目标分数。",
+    "subject_requirements_summary": "已录入科目要求可满足 {{met}}/{{total}}",
+    "coverage_issue_summary": "{{unmet}} 个有缺口 · {{unknown}} 个待核实",
+    "view_details": "查看详情",
+    "extra_language_task": "有额外语言任务",
+    "no_extra_language_task": "无新增外语学习任务",
+    "view_program_matches": "查看 {{count}} 个专业的匹配情况",
+    "six_subjects": "IB 六门课程",
+    "expand_subject_hint": "点击查看课程依据",
+    "plan_notes": "方案说明与提醒",
+    "compare": "对比",
+    "compare_plans": "对比选课方案",
+    "compare_with": "选择对比方案",
+    "curriculum_same": "课表相同",
     "subtitle": "对比不同课程路线分别覆盖哪些目标专业，以及各自的学习负荷。",
     "plan_fallback_title": "IB 选课方案",
     "plan_titles": {
@@ -216,7 +232,7 @@
     "choose_programs": "去选择专业",
     "universal_warnings": "通用提醒",
     "covered": "本方案可兼顾申报的大学志愿 ({{count}})",
-    "subjects_met": "已录入科目要求满足 ({{count}})",
+    "subjects_met": "本方案可满足的志愿 ({{count}})",
     "uncovered": "本方案未兼顾的志愿 ({{count}})",
     "requirements_unknown": "要求待核实 ({{count}})",
     "subject_condition": "科目条件",
@@ -228,10 +244,10 @@
       "unknown": "待核实"
     },
     "score_status": {
-      "met": "已满足",
-      "not_met": "未达到",
-      "not_assessed": "尚未提供或评估",
-      "unknown": "待核实"
+      "met": "达到方案目标分后可满足；实际成绩未评估",
+      "not_met": "当前目标分低于专业要求",
+      "not_assessed": "实际成绩未评估；目标分达到后可满足",
+      "unknown": "成绩条件待核实"
     },
     "language_status": {
       "satisfied": "已有满足证据",
@@ -301,8 +317,9 @@
     "unfit": "科目要求不满足",
     "language_action_required": "科目要求满足 · 有语言任务",
     "requirements_unknown": "要求待核实",
-    "subject_met_score_pending": "科目要求满足 · 成绩未评估",
-    "conditions_met": "已知条件满足"
+    "subject_met_score_pending": "按目标分可满足",
+    "conditions_met": "按目标分可满足",
+    "target_score_dependent": "达到目标分可满足"
   },
   "wizard": {
     "section": "从兴趣到专业方向",

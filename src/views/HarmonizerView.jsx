@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
+  ArrowLeftRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
-  GraduationCap,
   LoaderCircle,
   Plus,
   Save,
@@ -52,6 +54,17 @@ function getPlanTitle(plan, t) {
     if (translated) return translated
   }
   return t('harmonizer.plan_fallback_title')
+}
+
+function getShortPlanTitle(plan, t) {
+  const role = asList(plan?.roles)[0]
+  if (role) {
+    const translated = t(`harmonizer.plan_roles.${role}`, {
+      defaultValue: '',
+    })
+    if (translated) return translated
+  }
+  return getPlanTitle(plan, t)
 }
 
 function getCurriculumDifferences(plan, referencePlan) {
@@ -145,7 +158,6 @@ function ProgramFitCard({ program, covered, onRemove, removing }) {
   const subjectStatus =
     program.subject_status ??
     (fitStatus === 'UNFIT' ? 'not_met' : fitStatus ? 'met' : 'unknown')
-  const scoreStatus = program.score_status ?? 'not_assessed'
   const languageStatus =
     program.language_status ??
     (fitStatus === 'SUBJECT_FIT_EXTERNAL_LANG_REQ'
@@ -176,9 +188,7 @@ function ProgramFitCard({ program, covered, onRemove, removing }) {
       ? t('status_badges.requirements_unknown')
       : isUnfit
         ? `❌ ${t('status_badges.unfit')}`
-        : scoreStatus === 'not_assessed'
-          ? t('status_badges.subject_met_score_pending')
-          : t('status_badges.conditions_met')
+        : t('status_badges.target_score_dependent')
 
   return (
     <article
@@ -218,20 +228,6 @@ function ProgramFitCard({ program, covered, onRemove, removing }) {
           </button>
         </div>
       )}
-      <div className="mt-2 grid gap-1 border-t border-slate-800 pt-2 text-[10px] text-slate-400">
-        <p>
-          {t('harmonizer.subject_condition')}：
-          {t(`harmonizer.condition_status.${subjectStatus}`)}
-        </p>
-        <p>
-          {t('harmonizer.score_condition')}：
-          {t(`harmonizer.score_status.${scoreStatus}`)}
-        </p>
-        <p>
-          {t('harmonizer.language_condition')}：
-          {t(`harmonizer.language_status.${languageStatus}`)}
-        </p>
-      </div>
       {needsExternalLanguageTest && (
         <div className="mt-2.5 w-full space-y-1 rounded-xl border border-slate-800/80 bg-slate-950/80 p-2.5 text-[11px] leading-relaxed text-slate-300">
           <div className="flex items-center gap-1 text-[11px] font-semibold text-cyan-400">
@@ -328,6 +324,13 @@ export default function HarmonizerView() {
   } = usePlan()
   const [scenarioSelection, setScenarioSelection] = useState(null)
   const [applyError, setApplyError] = useState('')
+  const [showProgramsDrawer, setShowProgramsDrawer] = useState(false)
+  const [showMatches, setShowMatches] = useState(false)
+  const [showNotes, setShowNotes] = useState(false)
+  const [expandedSubjectId, setExpandedSubjectId] = useState(null)
+  const [showComparison, setShowComparison] = useState(false)
+  const [comparisonPlanId, setComparisonPlanId] = useState(null)
+  const matchesRef = useRef(null)
 
   const harmonizeQuery = useQuery({
     queryKey: [
@@ -460,6 +463,35 @@ export default function HarmonizerView() {
     Boolean(activeScenario) &&
     !activeScenarioIsStale &&
     activeScenario.scenario_id === currentScenario?.scenario_id
+  const comparisonPlan =
+    scenarios.find(
+      (scenario) =>
+        scenario.plan_id === comparisonPlanId &&
+        scenario.plan_id !== currentScenario?.plan_id,
+    ) ??
+    scenarios.find((scenario) => scenario.plan_id !== currentScenario?.plan_id) ??
+    null
+
+  useEffect(() => {
+    if (!showProgramsDrawer && !showComparison) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return
+      setShowProgramsDrawer(false)
+      setShowComparison(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [showProgramsDrawer, showComparison])
+
+  function openMatches() {
+    setShowMatches(true)
+    window.requestAnimationFrame(() =>
+      matchesRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      }),
+    )
+  }
 
   if (selectedProgramIds.length === 0) {
     return (
@@ -517,48 +549,18 @@ export default function HarmonizerView() {
         {t('harmonizer.title')}
       </h2>
 
-      <section
-        aria-label={t('harmonizer.current_programs', { count: selectedProgramIds.length })}
-        className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900 p-3"
+      <button
+        type="button"
+        onClick={() => setShowProgramsDrawer(true)}
+        className="flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-left"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-bold text-white">
-            {t('harmonizer.current_programs', { count: selectedProgramIds.length })}
-          </h3>
-          <button
-            type="button"
-            onClick={() => setActiveTab('programs')}
-            className="flex items-center gap-1 text-[10px] font-semibold text-cyan-300"
-          >
-            <Plus className="h-3 w-3" aria-hidden="true" />
-            {t('harmonizer.add_program')}
-          </button>
-        </div>
-        <div className="flex min-w-0 flex-wrap gap-2">
-          {selectedProgramIds.map((programId) => (
-            <span
-              key={programId}
-              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-indigo-800 bg-indigo-950/60 py-1 pl-2.5 pr-1.5 text-[10px] text-indigo-100"
-            >
-              <span className="min-w-0 truncate">
-                {getProgramDisplayName(programDetails.get(programId) ?? {
-                  program_id: programId,
-                }, t)}
-              </span>
-              <button
-                type="button"
-                aria-label={`${t('common.remove')} ${programId}`}
-                title={t('harmonizer.remove')}
-                disabled={isSyncingPrograms}
-                onClick={() => removeSelectedProgram(programId)}
-                className="rounded-full p-0.5 text-slate-400 hover:bg-red-900/60 hover:text-red-200 disabled:opacity-40"
-              >
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </span>
-          ))}
-        </div>
-      </section>
+        <span className="text-xs font-semibold text-slate-200">
+          {t('harmonizer.selected_summary', {
+            count: selectedProgramIds.length,
+          })}
+        </span>
+        <ChevronRight className="h-4 w-4 text-cyan-300" aria-hidden="true" />
+      </button>
 
       {activeScenarioIsStale && (
         <p
@@ -645,197 +647,195 @@ export default function HarmonizerView() {
       {harmonizeQuery.isSuccess && harmonizeData && (
         <>
           {scenarios.length > 1 && (
-            <div
+            <div className="sticky top-0 z-30 -mx-1 flex items-center gap-2 bg-slate-950/95 px-1 py-2 backdrop-blur">
+              <div
               role="tablist"
               aria-label={t('harmonizer.choose_scenario')}
-              className="grid min-w-0 grid-cols-1 gap-2"
-            >
+                className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+              >
               {scenarios.map((scenario) => {
                 const isActive =
                   scenario.scenario_id === currentScenario?.scenario_id
-                const coveredCount =
-                  scenario.coverage?.subject_met_count ??
-                  asList(scenario.covered_programs).length
-                const unmetCount = scenario.coverage?.subject_not_met_count ?? 0
-                const unknownCount = scenario.coverage?.subject_unknown_count ?? 0
-                const recommendedScenario =
-                  scenarios.find(
-                    (item) =>
-                      item.plan_id === harmonizeData.recommended_plan_id,
-                  ) ?? scenarios[0]
-                const differences = getCurriculumDifferences(
-                  scenario,
-                  recommendedScenario,
-                )
                 return (
                   <button
                     key={scenario.scenario_id}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
-                    onClick={() =>
+                    onClick={() => {
+                      setExpandedSubjectId(null)
+                      setComparisonPlanId(
+                        scenarios.find(
+                          (item) => item.plan_id !== scenario.plan_id,
+                        )?.plan_id ?? null,
+                      )
                       setScenarioSelection({
                         data: harmonizeData,
                         scenarioId: scenario.scenario_id,
                       })
-                    }
-                    className={`flex min-w-0 flex-col gap-1 rounded-2xl border px-3 py-2 text-left transition ${
+                    }}
+                    className={`min-h-11 shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                       isActive
-                        ? 'border-indigo-500 bg-gradient-to-r from-indigo-950 to-slate-900 shadow-md shadow-indigo-500/20'
-                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                        : 'border-slate-800 bg-slate-900 text-slate-400'
                     }`}
                   >
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span
-                        className={`min-w-0 text-xs font-bold ${
-                          isActive ? 'text-white' : 'text-slate-300'
-                        }`}
-                      >
-                        {getPlanTitle(scenario, t)}
-                      </span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
-                        {scenario.strategy_tag}
-                      </span>
-                      {requiresExternalLanguageStudy(scenario) && (
-                        <span className="rounded border border-amber-700 bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                          {t('harmonizer.ext_lang_required')}
-                        </span>
-                      )}
-                      {scenario.scenario_id ===
-                        harmonizeData.recommended_scenario_id && (
-                        <span className="text-[9px] text-amber-300">
-                          {t('harmonizer.recommended')}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {t('harmonizer.coverage')}{' '}
-                      <strong
-                        className={
-                          scenario.coverage_rate_percent === 100
-                            ? 'text-emerald-300'
-                            : 'text-amber-300'
-                        }
-                      >
-                        {scenario.coverage_rate_percent}%
-                      </strong>{' '}
-                      ({coveredCount}/{harmonizeData.total_selected_programs}
-                      )
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {t('harmonizer.coverage_breakdown', {
-                        met: coveredCount,
-                        notMet: unmetCount,
-                        unknown: unknownCount,
-                      })}
-                    </span>
-                    {differences.length > 0 && (
-                      <span className="mt-1 flex flex-wrap gap-1">
-                        {differences.map((difference) => (
-                          <span
-                            key={`${difference.code}-${difference.subject}`}
-                            className="rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-300"
-                          >
-                            {t(
-                              `harmonizer.curriculum_difference.${difference.code}`,
-                              difference,
-                            )}
-                          </span>
-                        ))}
-                      </span>
-                    )}
+                    {getShortPlanTitle(scenario, t)}
                   </button>
                 )
               })}
+              </div>
+              {scenarios.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowComparison(true)}
+                  className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-slate-700 px-2.5 text-[10px] font-semibold text-slate-200"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('harmonizer.compare')}
+                </button>
+              )}
             </div>
           )}
 
           {currentScenario && (
             <>
               <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                      <GraduationCap
-                        className="h-4 w-4 text-indigo-400"
-                        aria-hidden="true"
-                      />
-                      {t('harmonizer.subjects', {
-                        name: getPlanTitle(currentScenario, t),
-                      })}
-                    </h3>
-                    <p className="mt-1 text-[10px] text-slate-400">
-                      {currentScenario.strategy_tag}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold text-cyan-300">
+                      {t('harmonizer.target_evaluation')}
                     </p>
-                    {requiresExternalLanguageStudy(currentScenario) ? (
-                      <p className="mt-1.5 rounded-lg border border-amber-800 bg-amber-950/40 px-2 py-1 text-[10px] leading-relaxed text-amber-100">
-                        <strong>{t('harmonizer.ext_lang_required')}</strong>
-                        {' · '}
-                        {t('harmonizer.ext_lang_required_desc')}
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-[10px] text-emerald-300/90">
-                        {t('harmonizer.ext_lang_not_required')}
-                      </p>
-                    )}
+                    <h3 className="mt-1 text-sm font-bold text-white">
+                      {getPlanTitle(currentScenario, t)}
+                    </h3>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                      {currentScenario.strategic_summary}
+                    </p>
                   </div>
+                </div>
+                <div className="rounded-xl bg-slate-950/70 p-3">
+                  <p className="text-sm font-bold text-white">
+                    {t('harmonizer.subject_requirements_summary', {
+                      met:
+                        currentScenario.coverage?.subject_met_count ??
+                        coveredPrograms.length,
+                      total: selectedProgramIds.length,
+                    })}
+                  </p>
+                  {(currentScenario.coverage?.subject_not_met_count > 0 ||
+                    currentScenario.coverage?.subject_unknown_count > 0) && (
+                    <button
+                      type="button"
+                      onClick={openMatches}
+                      className="mt-1 text-left text-[11px] font-semibold text-amber-300"
+                    >
+                      {t('harmonizer.coverage_issue_summary', {
+                        unmet:
+                          currentScenario.coverage?.subject_not_met_count ??
+                          uncoveredPrograms.length,
+                        unknown:
+                          currentScenario.coverage?.subject_unknown_count ??
+                          unknownPrograms.length,
+                      })}{' '}
+                      {t('harmonizer.view_details')} &gt;
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                  <span className="rounded-lg bg-slate-800 px-2 py-1">
+                    {t('harmonizer.hl_count', {
+                      count: currentScenario.hl_count,
+                    })}
+                  </span>
+                  <span className="rounded-lg bg-slate-800 px-2 py-1">
+                    {requiresExternalLanguageStudy(currentScenario)
+                      ? t('harmonizer.extra_language_task')
+                      : t('harmonizer.no_extra_language_task')}
+                  </span>
                   {coveredPrograms.length > 0 &&
                     currentScenario.target_ib_score > 0 && (
-                      <span className="rounded-full border border-indigo-800 bg-indigo-950 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
+                      <span className="rounded-lg border border-indigo-800 bg-indigo-950 px-2 py-1 font-semibold text-indigo-200">
                         {t('harmonizer.predicted_floor', { score: currentScenario.target_ib_score })}
                       </span>
                     )}
                 </div>
+                <p className="border-t border-slate-800 pt-2 text-[10px] leading-relaxed text-slate-400">
+                  {t('harmonizer.target_evaluation_premise')}
+                </p>
                 {coveredPrograms.length === 0 && (
                   <p className="text-[11px] text-amber-300">
                     {currentScenario.strictest_program}
                   </p>
                 )}
 
-                <div className="space-y-2">
-                  {subjects.map((subject) => (
-                    <article
-                      key={subject.subject_code}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                            Group {subject.group_number}
-                            {subject.group_name ? ` · ${subject.group_name}` : ''}
-                          </span>
-                          <span className="font-bold text-white">
+                <div className="flex items-center justify-between border-t border-slate-800 pt-3">
+                  <h3 className="text-xs font-bold text-white">
+                    {t('harmonizer.six_subjects')}
+                  </h3>
+                  <span className="text-[10px] text-slate-500">
+                    {t('harmonizer.expand_subject_hint')}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950">
+                  {subjects.map((subject) => {
+                    const expanded = expandedSubjectId === subject.subject_code
+                    return (
+                      <article key={subject.subject_code}>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() =>
+                            setExpandedSubjectId(expanded ? null : subject.subject_code)
+                          }
+                          className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
+                        >
+                          <span className="min-w-0 text-xs font-semibold text-white">
                             {subject.subject_name}
                           </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              subject.level === 'HL'
-                                ? 'bg-indigo-600 text-white'
-                                : 'bg-slate-800 text-slate-300'
-                            }`}
-                          >
-                            {subject.level}
+                          <span className="flex shrink-0 items-center gap-2">
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {subject.level}
+                            </span>
+                            <span className="text-xs font-bold text-amber-300">
+                              {t('harmonizer.target_grade', {
+                                grade: subject.target_grade,
+                              })}
+                            </span>
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 text-slate-500 transition ${
+                                expanded ? 'rotate-180' : ''
+                              }`}
+                              aria-hidden="true"
+                            />
                           </span>
-                        </div>
-                        {asList(subject.requested_by).length > 0 && (
-                          <p className="line-clamp-2 text-[10px] leading-relaxed text-slate-400">
-                            {t('harmonizer.requirements_source')} {subject.requested_by.join(' · ')}
-                          </p>
+                        </button>
+                        {expanded && (
+                          <div className="space-y-2 border-t border-slate-800 px-3 py-3 text-[10px] leading-relaxed text-slate-400">
+                            <p>
+                              Group {subject.group_number}
+                              {subject.group_name
+                                ? ` · ${subject.group_name}`
+                                : ''}
+                            </p>
+                            {asList(subject.requested_by).length > 0 && (
+                              <p>
+                                <strong className="text-slate-300">
+                                  {t('harmonizer.requirements_source')}
+                                </strong>{' '}
+                                {subject.requested_by.join(' · ')}
+                              </p>
+                            )}
+                            {subject.advisory_notes && (
+                              <p className="rounded-lg border border-indigo-800/50 bg-indigo-950/40 p-2 text-indigo-200">
+                                {subject.advisory_notes}
+                              </p>
+                            )}
+                          </div>
                         )}
-                        {subject.advisory_notes && (
-                          <p className="mt-2 rounded-lg border border-indigo-800/50 bg-indigo-950/40 p-2 text-[10px] leading-relaxed text-indigo-200">
-                            {subject.advisory_notes}
-                          </p>
-                        )}
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-xs font-bold text-amber-300">
-                          {t('harmonizer.target_grade', { grade: subject.target_grade })}
-                        </p>
-                        <p className="text-[9px] text-slate-500">{t('harmonizer.advisory_target')}</p>
-                      </div>
-                    </article>
-                  ))}
+                      </article>
+                    )
+                  })}
                   {subjects.length !== 6 && (
                     <p className="text-[11px] text-amber-300">
                       {t('harmonizer.subject_count_warning', { count: subjects.length })}
@@ -844,8 +844,31 @@ export default function HarmonizerView() {
                 </div>
               </section>
 
-              <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-3.5">
-                <div className="space-y-1.5">
+              <section
+                ref={matchesRef}
+                className="scroll-mt-16 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"
+              >
+                <button
+                  type="button"
+                  aria-expanded={showMatches}
+                  onClick={() => setShowMatches((current) => !current)}
+                  className="flex min-h-12 w-full items-center justify-between px-3.5 py-3 text-left"
+                >
+                  <span className="text-xs font-bold text-white">
+                    {t('harmonizer.view_program_matches', {
+                      count: selectedProgramIds.length,
+                    })}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-400 transition ${
+                      showMatches ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {showMatches && (
+                  <div className="space-y-3 border-t border-slate-800 p-3.5">
+                    <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -903,58 +926,67 @@ export default function HarmonizerView() {
                     ))}
                   </div>
                 )}
+                  </div>
+                )}
               </section>
 
-              <section className="space-y-2 rounded-2xl border border-indigo-900/50 bg-gradient-to-r from-indigo-950/40 via-slate-900 to-cyan-950/30 p-3.5">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
-                  <Target className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                  {t('harmonizer.strategy')}
-                </h3>
-                <p className="whitespace-pre-line text-[11px] leading-relaxed text-slate-300">
-                  {currentScenario.strategic_summary}
-                </p>
-                <p className="flex items-center gap-2 border-t border-slate-800/80 pt-2 text-[10px] text-slate-400">
-                  <SlidersHorizontal
-                    className="h-3 w-3"
+              <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+                <button
+                  type="button"
+                  aria-expanded={showNotes}
+                  onClick={() => setShowNotes((current) => !current)}
+                  className="flex min-h-12 w-full items-center justify-between px-3.5 py-3 text-left"
+                >
+                  <span className="text-xs font-bold text-white">
+                    {t('harmonizer.plan_notes')}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-400 transition ${
+                      showNotes ? 'rotate-180' : ''
+                    }`}
                     aria-hidden="true"
                   />
-                  {t('harmonizer.workload')}
-                  <strong
-                    className={getWorkloadClass(
-                      currentScenario.workload_level,
+                </button>
+                {showNotes && (
+                  <div className="space-y-4 border-t border-slate-800 p-3.5">
+                    <div>
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
+                        <Target className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                        {t('harmonizer.strategy')}
+                      </h3>
+                      <p className="mt-2 whitespace-pre-line text-[11px] leading-relaxed text-slate-300">
+                        {currentScenario.strategic_summary}
+                      </p>
+                      <p className="mt-2 flex items-center gap-2 border-t border-slate-800/80 pt-2 text-[10px] text-slate-400">
+                        <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                        {t('harmonizer.workload')}
+                        <strong className={getWorkloadClass(currentScenario.workload_level)}>
+                          {getWorkloadLabel(currentScenario.workload_level, t)}
+                        </strong>
+                        · {t('harmonizer.hl_count', { count: currentScenario.hl_count })}
+                      </p>
+                    </div>
+                    {asList(harmonizeData.universal_warnings).length > 0 && (
+                      <div aria-label={t('harmonizer.universal_warnings')} className="space-y-1.5 rounded-xl border border-amber-800 bg-amber-950/30 p-3">
+                        <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t('harmonizer.universal_warnings')}
+                        </h3>
+                        {harmonizeData.universal_warnings.map((warning, index) => (
+                          <p key={`${warning}-${index}`} className="text-[11px] leading-relaxed text-amber-100/90">
+                            · {warning}
+                          </p>
+                        ))}
+                      </div>
                     )}
-                  >
-                    {getWorkloadLabel(currentScenario.workload_level, t)}
-                  </strong>
-                  · {t('harmonizer.hl_count', { count: currentScenario.hl_count })}
-                </p>
+                    <SoftEmailCaptureCard
+                      scenarios={harmonizeData?.scenarios ?? null}
+                      activeScenarioId={currentScenario?.scenario_id ?? null}
+                      planningSnapshot={harmonizeData}
+                    />
+                  </div>
+                )}
               </section>
-
-              <SoftEmailCaptureCard
-                scenarios={harmonizeData?.scenarios ?? null}
-                activeScenarioId={currentScenario?.scenario_id ?? null}
-                planningSnapshot={harmonizeData}
-              />
-
-              {asList(harmonizeData.universal_warnings).length > 0 && (
-                <section
-                  aria-label={t('harmonizer.universal_warnings')}
-                  className="space-y-1.5 rounded-xl border border-amber-800 bg-amber-950/30 p-3"
-                >
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t('harmonizer.universal_warnings')}
-                  </h3>
-                  {harmonizeData.universal_warnings.map((warning, index) => (
-                    <p
-                      key={`${warning}-${index}`}
-                      className="text-[11px] leading-relaxed text-amber-100/90"
-                    >
-                      · {warning}
-                    </p>
-                  ))}
-                </section>
-              )}
 
               {applyError && (
                 <p role="alert" className="text-xs text-red-300">
@@ -965,7 +997,8 @@ export default function HarmonizerView() {
                 <button
                   type="button"
                   onClick={saveCurrentScenario}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-500 active:scale-95"
+                  disabled={activeScenarioIsStale || harmonizeQuery.isFetching}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-500 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   {t(isCurrentScenarioSaved ? 'harmonizer.saved_plan' : 'harmonizer.save_plan')}
@@ -973,6 +1006,7 @@ export default function HarmonizerView() {
                 <button
                   type="button"
                   onClick={exportScenario}
+                  disabled={activeScenarioIsStale || harmonizeQuery.isFetching}
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 active:scale-95"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -993,6 +1027,160 @@ export default function HarmonizerView() {
             </>
           )}
         </>
+      )}
+
+      {showProgramsDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowProgramsDrawer(false)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="selected-programs-title"
+            className="max-h-[82dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-700 bg-slate-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="selected-programs-title" className="text-sm font-bold text-white">
+                {t('harmonizer.current_programs', {
+                  count: selectedProgramIds.length,
+                })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowProgramsDrawer(false)}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-700"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="mt-3 divide-y divide-slate-800 rounded-xl border border-slate-800">
+              {selectedProgramIds.map((programId) => (
+                <div key={programId} className="flex items-start justify-between gap-3 p-3">
+                  <p className="min-w-0 text-xs leading-relaxed text-slate-200">
+                    {getProgramDisplayName(
+                      programDetails.get(programId) ?? {
+                        program_id: programId,
+                      },
+                      t,
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => removeSelectedProgram(programId)}
+                    disabled={isSyncingPrograms}
+                    className="min-h-9 shrink-0 rounded-lg border border-red-900 px-2 text-[10px] font-semibold text-red-200 disabled:opacity-50"
+                  >
+                    {t('harmonizer.remove')}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowProgramsDrawer(false)
+                setActiveTab('programs')
+              }}
+              className="mt-3 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl bg-cyan-600 text-xs font-bold text-white"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('harmonizer.add_program')}
+            </button>
+          </section>
+        </div>
+      )}
+
+      {showComparison && comparisonPlan && currentScenario && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/95 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plan-comparison-title"
+        >
+          <section className="mx-auto flex h-full max-w-md flex-col">
+            <div className="flex items-center justify-between">
+              <h2 id="plan-comparison-title" className="text-sm font-bold text-white">
+                {t('harmonizer.compare_plans')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowComparison(false)}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-700"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <select
+              value={comparisonPlan.plan_id}
+              onChange={(event) => setComparisonPlanId(event.target.value)}
+              className="mt-3 min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-white"
+              aria-label={t('harmonizer.compare_with')}
+            >
+              {scenarios
+                .filter((scenario) => scenario.plan_id !== currentScenario.plan_id)
+                .map((scenario) => (
+                  <option key={scenario.plan_id} value={scenario.plan_id}>
+                    {getPlanTitle(scenario, t)}
+                  </option>
+                ))}
+            </select>
+            <div className="mt-3 grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-y-auto pb-4">
+              {[currentScenario, comparisonPlan].map((plan) => {
+                const met = plan.coverage?.subject_met_count ?? 0
+                const notMet = plan.coverage?.subject_not_met_count ?? 0
+                const unknown = plan.coverage?.subject_unknown_count ?? 0
+                const differences = getCurriculumDifferences(
+                  plan,
+                  plan.plan_id === currentScenario.plan_id
+                    ? comparisonPlan
+                    : currentScenario,
+                )
+                return (
+                  <article key={plan.plan_id} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-3">
+                    <h3 className="text-xs font-bold text-white">{getPlanTitle(plan, t)}</h3>
+                    <p className="text-[11px] text-slate-300">
+                      {t('harmonizer.coverage_breakdown', { met, notMet, unknown })}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {t('harmonizer.hl_count', { count: plan.hl_count })}
+                    </p>
+                    <div className="space-y-1">
+                      {differences.length > 0 ? (
+                        differences.map((difference) => (
+                          <p key={`${difference.code}-${difference.subject}`} className="text-[10px] text-cyan-200">
+                            {t(`harmonizer.curriculum_difference.${difference.code}`, difference)}
+                          </p>
+                        ))
+                      ) : (
+                        <p className="text-[10px] text-slate-400">
+                          {t('harmonizer.curriculum_same')}
+                        </p>
+                      )}
+                    </div>
+                    <p className="border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+                      {requiresExternalLanguageStudy(plan)
+                        ? t('harmonizer.extra_language_task')
+                        : t('harmonizer.no_extra_language_task')}
+                    </p>
+                    {plan.target_ib_score > 0 && (
+                      <p className="text-[10px] text-indigo-200">
+                        {t('harmonizer.predicted_floor', {
+                          score: plan.target_ib_score,
+                        })}
+                      </p>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+        </div>
       )}
     </section>
   )

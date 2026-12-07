@@ -187,7 +187,23 @@
   },
   "harmonizer": {
     "section": "Multiple programs · Multiple pathways",
-    "title": "IB Course Planning Dashboard",
+    "title": "IB Course Plan",
+    "selected_summary": "{{count}} selected programs · View or edit",
+    "target_evaluation": "Evaluated against plan targets",
+    "target_evaluation_premise": "This evaluation assumes you follow this plan and achieve its target scores.",
+    "subject_requirements_summary": "Recorded subject requirements met {{met}}/{{total}}",
+    "coverage_issue_summary": "{{unmet}} with gaps · {{unknown}} unverified",
+    "view_details": "View details",
+    "extra_language_task": "Additional language task",
+    "no_extra_language_task": "No new language-learning task",
+    "view_program_matches": "View matches for {{count}} programs",
+    "six_subjects": "Six IB subjects",
+    "expand_subject_hint": "Tap for course rationale",
+    "plan_notes": "Plan notes and reminders",
+    "compare": "Compare",
+    "compare_plans": "Compare course plans",
+    "compare_with": "Choose a plan to compare",
+    "curriculum_same": "Same curriculum",
     "subtitle": "Compare which target programs each course pathway supports, along with its workload.",
     "plan_fallback_title": "IB course plan",
     "plan_titles": {
@@ -215,7 +231,7 @@
     "choose_programs": "Choose programs",
     "universal_warnings": "General guidance",
     "covered": "Programs supported by this pathway ({{count}})",
-    "subjects_met": "Recorded subject requirements met ({{count}})",
+    "subjects_met": "Programs supported by this plan ({{count}})",
     "uncovered": "Programs not covered by this pathway ({{count}})",
     "requirements_unknown": "Requirements unverified ({{count}})",
     "subject_condition": "Subject",
@@ -227,10 +243,10 @@
       "unknown": "unverified"
     },
     "score_status": {
-      "met": "met",
-      "not_met": "not met",
-      "not_assessed": "not provided or assessed",
-      "unknown": "unverified"
+      "met": "Met at the plan target score; actual score not assessed",
+      "not_met": "The target score is below the program requirement",
+      "not_assessed": "Actual score not assessed; reachable at the target score",
+      "unknown": "Score requirement unverified"
     },
     "language_status": {
       "satisfied": "evidence available",
@@ -300,8 +316,9 @@
     "unfit": "Subject requirements not met",
     "language_action_required": "Subjects met · Language task required",
     "requirements_unknown": "Requirements unverified",
-    "subject_met_score_pending": "Subjects met · Score not assessed",
-    "conditions_met": "Known conditions met"
+    "subject_met_score_pending": "Met at target score",
+    "conditions_met": "Met at target score",
+    "target_score_dependent": "Met at target score"
   },
   "wizard": {
     "section": "From interests to study pathways",
